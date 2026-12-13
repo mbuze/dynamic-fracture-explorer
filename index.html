@@ -24,6 +24,7 @@
     padding: 5px 12px; font: inherit; cursor: pointer; }
   .bar button.on { border-color: #333; }
   .bar .sp { flex: 1; }
+  #prev, #next { min-width: 44px; min-height: 36px; font-size: 18px; }
   #plot { flex: 1; min-height: 0; overflow: hidden; }
   #legend { padding: 0 14px 12px; color: var(--muted); }
   #frame { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 6px 10px; }
@@ -154,20 +155,31 @@ function plot() {
       y0: h, y1: h, line: { color: "#bbb", width: 1, dash: "dot" } })),
   };
   Plotly.react("plot", traces, layout, { displayModeBar: false, responsive: true });
-  const el = document.getElementById("plot");
-  el.removeAllListeners && el.removeAllListeners("plotly_click");
-  el.on("plotly_click", ev => {
-    const pt = ev.points[0]; if (pt.data.meta === undefined) return;
-    const br = DATA.panels[current].branches[pt.data.meta];
-    // nearest point with frames
-    let best = null;
-    for (const p of br.points) if (p.file) {
-      const d = Math.hypot((p.x - pt.x) / 0.01, (p.y - pt.y) / 0.01);
-      if (!best || d < best.d) best = { p, d };
-    }
-    if (best) select(br, best.p);
-  });
 }
+
+// Clicks and taps on the diagram: Plotly emits no plotly_click with
+// dragmode false, so pick the nearest point with frames (any branch of the
+// panel) in screen pixels, within 50 px; a pointer that moved more than 10 px
+// (a scroll on a phone) is not a tap.
+(() => {
+  const el = document.getElementById("plot");
+  let down = null;
+  el.addEventListener("pointerdown", ev => { down = [ev.clientX, ev.clientY]; }, true);
+  el.addEventListener("pointerup", ev => {
+    if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 10) { down = null; return; }
+    down = null;
+    const lay = el._fullLayout; if (!lay || !lay.xaxis) return;
+    const xa = lay.xaxis, ya = lay.yaxis, r = el.getBoundingClientRect();
+    const px = ev.clientX - r.left, py = ev.clientY - r.top;
+    let best = null;
+    DATA.panels[current].branches.forEach(br => br.points.forEach(p => {
+      if (!p.file) return;
+      const d = Math.hypot(xa._offset + xa.l2p(p.x) - px, ya._offset + ya.l2p(p.v) - py);
+      if (!best || d < best.d) best = { br, p, d };
+    }));
+    if (best && best.d < 50) select(best.br, best.p);
+  }, true);
+})();
 
 let selectToken = 0;
 const pointCache = new Map();
@@ -324,8 +336,11 @@ function sequence() {
   // the window was recentred at whole periods by the columns the tip crossed
   // (sim_shifts), which gives each frame's lab offset.
   const m = view === "simm";
-  const frames = m ? point.sim_minus : point.sim, times = m ? point.sim_minus_times : point.sim_times;
-  const shifts = (m ? point.sim_minus_shifts : point.sim_shifts) || [], nS = point.steady.length;
+  const frames = m ? point.sim_minus : point.sim, nS = point.steady.length;
+  // Old-format points (uniform frames, a recentring at every tip crossing).
+  const times = (m ? point.sim_minus_times : point.sim_times) || frames.map((_, i) => i * point.sim_dt / point.period);
+  const shifts = (m ? point.sim_minus_shifts : point.sim_shifts)
+    || ((m ? point.sim_minus_speeds : point.sim_speeds) || []).map(r => [r[0] / point.period, 1]);
   const items = frames.map((f, i) => {
     const c = times[i]; let moved = 0;
     for (const [ts, k] of shifts) if (ts <= c + 1e-9) moved += k;
@@ -442,6 +457,10 @@ function stepPoint(d) {
 }
 document.getElementById("prev").onclick = () => stepPoint(-1);
 document.getElementById("next").onclick = () => stepPoint(1);
+document.addEventListener("keydown", ev => {
+  if (ev.target.tagName === "INPUT") return;
+  if (ev.key === "ArrowLeft") stepPoint(-1); else if (ev.key === "ArrowRight") stepPoint(1);
+});
 setInterval(() => { if (playing && point) { frameIndex++; render(); } }, 110);
 
 async function start() {
