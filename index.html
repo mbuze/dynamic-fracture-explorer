@@ -54,8 +54,8 @@
       <button data-v="simm" id="simmButton" style="display:none">push −</button>
       <span class="sp"></span>
       <button id="play" title="play">❚❚</button>
-      <button id="prev" title="←">‹</button>
-      <button id="next" title="→">›</button>
+      <button id="prev" title="previous point on the branch">‹</button>
+      <button id="next" title="next point on the branch">›</button>
     </div>
     <div id="frame"><span class="empty">·</span></div>
     <div id="speed"></div>
@@ -120,9 +120,11 @@ function plot() {
       run.x.push(p.x); run.y.push(p.v); run.ids.push(p.id);
     });
     const withFrames = br.points.filter(p => p.file);
+    traces.push({ x: withFrames.map(p => p.x), y: withFrames.map(p => p.v), mode: "markers",
+      marker: { size: 6, color: colour, opacity: 0.35 }, showlegend: false, hoverinfo: "skip" });
     traces.push({ x: withFrames.map(p => p.x), y: withFrames.map(p => p.v), customdata: withFrames.map(p => p.id),
-      mode: "markers", marker: { size: 7, color: colour, opacity: 0.35 }, showlegend: false, meta: bi,
-      hovertemplate: "%{x:.4f}, %{y:.4f}<extra>click</extra>" });
+      mode: "markers", marker: { size: 22, color: "rgba(0,0,0,0)" }, showlegend: false, meta: bi,
+      hovertemplate: "%{x:.4f}, %{y:.4f}<extra>tap</extra>" });
     if (br.folds.length) traces.push({ x: br.folds.map(f => f.x), y: br.folds.map(f => f.v), mode: "markers",
       marker: { size: 10, color: colour, line: { color: "#fff", width: 2 } }, showlegend: false, hoverinfo: "skip" });
   });
@@ -132,7 +134,7 @@ function plot() {
   if (selected && selected.panel === current) traces.push({ x: [selected.x], y: [selected.v], mode: "markers",
     marker: { size: 13, color: "rgba(0,0,0,0)", line: { color: "#111", width: 2 } }, showlegend: false, hoverinfo: "skip" });
   const layout = {
-    margin: { l: 60, r: 16, t: 8, b: 48 }, hovermode: "closest", paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    margin: { l: 60, r: 16, t: 8, b: 48 }, hovermode: "closest", dragmode: false, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
     xaxis: { title: panel.xlabel, gridcolor: "#eee", zeroline: false }, yaxis: { title: panel.ylabel, gridcolor: "#eee", zeroline: false },
     legend: { orientation: "h", y: -0.16 }, shapes: (panel.hlines || []).map(h => ({ type: "line", xref: "paper", x0: 0, x1: 1,
       y0: h, y1: h, line: { color: "#bbb", width: 1, dash: "dot" } })),
@@ -164,65 +166,123 @@ async function select(br, p) {
   document.getElementById("simmButton").style.display = point.sim_minus ? "" : "none";
   document.getElementById("simButton").textContent = point.sim_minus ? "zero-T simulation: push +" : "zero-T simulation from it";
   if (view === "simm" && !point.sim_minus) view = "sim";
-  setupCanvas();
+  if (view === "mode" && !point.mode) view = "steady";
+  document.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("on", x.dataset.v === view));
+  prepareView();
   speedPlot();
   render();
 }
 
-function setupCanvas() {
+// ---------- lattice view in the lab frame ----------
+// The window (L columns) is placed at an offset in a longer strip; columns
+// behind it repeat its first column (broken far field), columns ahead its last
+// (intact far field). Steady: the offset grows by one column per period
+// (u_i(t + T) = u_{i-1}(t)); simulations: the offset is the number of
+// recentrings so far. Presentation only: nothing is recomputed.
+const MAG = { III: 1, I: 3 };  // mode I displacements drawn ×3
+const SUB = 4;                 // steady sub-frames shown per period (of 20)
+let canvasState = null;
+
+function latticeGeometry(rows, cols) {
+  const h = Math.sqrt(3) / 2, xy = [], bonds = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) xy.push([i + 0.5 * ((j + 1) % 2), (j + 1) * h]);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const a = j * cols + i;
+    if (i + 1 < cols) bonds.push([a, a + 1]);
+    if (j + 1 < rows) {
+      const shift = (j + 1) % 2 === 0 ? 0 : 1;  // lattice row j+1: even rows have offset 0
+      for (const di of [-1 + shift, shift]) { const c = i + di; if (c >= 0 && c < cols) bonds.push([a, (j + 1) * cols + c]); }
+    }
+  }
+  return { xy, bonds };
+}
+
+function setupCanvas(cols) {
   const geo = DATA.geometry[point.meta.model];
+  const lat = latticeGeometry(geo.rows, cols);
   const frame = document.getElementById("frame"); frame.innerHTML = "";
   const canvas = document.createElement("canvas"); frame.appendChild(canvas);
-  const xs = geo.xy.map(q => q[0]), ys = geo.xy.map(q => q[1]);
-  const x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, y0 = Math.min(...ys) - 1.5, y1 = Math.max(...ys) + 1.5;
-  const ratio = window.devicePixelRatio || 1, w = frame.clientWidth - 20, h = Math.max(80, Math.round(w * (y1 - y0) / (x1 - x0)));
+  const x0 = -1, x1 = cols + 0.5, y0 = -0.8, y1 = (geo.rows + 1) * Math.sqrt(3) / 2 + 0.8;
+  const ratio = window.devicePixelRatio || 1, w = frame.clientWidth - 20, h = Math.max(70, Math.round(w * (y1 - y0) / (x1 - x0)));
   canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.height = h + "px";
   const ctx = canvas.getContext("2d"); ctx.scale(ratio, ratio);
-  const s = Math.min(w / (x1 - x0), h / (y1 - y0));
-  const X = x => (x - x0) * s + (w - (x1 - x0) * s) / 2, Y = y => h - ((y - y0) * s + (h - (y1 - y0) * s) / 2);
-  draw = (f, isMode) => {
-    ctx.clearRect(0, 0, w, h);
-    if (geo.kind === "III" && isMode) {
-      ctx.lineWidth = 1; ctx.strokeStyle = "#e6e6e6";
-      for (const [a, b] of geo.bonds) {
-        ctx.beginPath(); ctx.moveTo(X(geo.xy[a][0]), Y(geo.xy[a][1])); ctx.lineTo(X(geo.xy[b][0]), Y(geo.xy[b][1])); ctx.stroke();
-      }
-      const r = Math.max(1.5, s * 0.22);
-      geo.xy.forEach((q, i) => { const v = f.uz[i]; ctx.fillStyle = diverging(Math.sign(v) * Math.abs(v) ** 0.5);
-        ctx.beginPath(); ctx.arc(X(q[0]), Y(q[1]), r, 0, 7); ctx.fill(); });
-      return;
-    }
-    if (geo.kind === "I" && isMode) {  // lattice displaced by 0.3 × the normalised mode
-      ctx.lineWidth = Math.max(1, s * 0.12);
-      for (const [a, b] of geo.bonds) {
-        const ax = geo.xy[a][0] + 0.3 * f.ux[a], ay = geo.xy[a][1] + 0.3 * f.uy[a];
-        const bx = geo.xy[b][0] + 0.3 * f.ux[b], by = geo.xy[b][1] + 0.3 * f.uy[b];
-        ctx.strokeStyle = diverging(4 * (Math.hypot(bx - ax, by - ay) - 1));
-        ctx.beginPath(); ctx.moveTo(X(ax), Y(ay)); ctx.lineTo(X(bx), Y(by)); ctx.stroke();
-      }
-      return;
-    }
-    if (geo.kind === "III") {
-      const u = f.uz, m = geo.scale;
-      ctx.lineWidth = 1; ctx.strokeStyle = "#dddddd";
-      for (const [a, b] of geo.bonds) {
-        if (Math.abs(u[a] - u[b]) > 1) continue;
-        ctx.beginPath(); ctx.moveTo(X(geo.xy[a][0]), Y(geo.xy[a][1])); ctx.lineTo(X(geo.xy[b][0]), Y(geo.xy[b][1])); ctx.stroke();
-      }
-      const r = Math.max(1.5, s * 0.22);
-      geo.xy.forEach((q, i) => { ctx.fillStyle = diverging(u[i] / m); ctx.beginPath(); ctx.arc(X(q[0]), Y(q[1]), r, 0, 7); ctx.fill(); });
-    } else {
-      ctx.lineWidth = Math.max(1, s * 0.12);
-      for (const [a, b] of geo.bonds) {
-        const ax = geo.xy[a][0] + f.ux[a], ay = geo.xy[a][1] + f.uy[a], bx = geo.xy[b][0] + f.ux[b], by = geo.xy[b][1] + f.uy[b];
-        const st = Math.hypot(bx - ax, by - ay) - 1;
-        if (st > 2 * geo.critical) continue;
-        ctx.strokeStyle = sequential(st / geo.critical);
-        ctx.beginPath(); ctx.moveTo(X(ax), Y(ay)); ctx.lineTo(X(bx), Y(by)); ctx.stroke();
-      }
-    }
-  };
+  const sc = Math.min(w / (x1 - x0), h / (y1 - y0));
+  canvasState = { ctx, w, h, sc, cols, lat, geo,
+    X: x => (x - x0) * sc + (w - (x1 - x0) * sc) / 2, Y: y => h - ((y - y0) * sc + (h - (y1 - y0) * sc) / 2) };
 }
+
+function labField(values, offset, cols, rows, L) {
+  const out = new Float64Array(rows * cols);
+  for (let j = 0; j < rows; j++) for (let c = 0; c < cols; c++) {
+    const wc = Math.min(L - 1, Math.max(0, c - offset));
+    out[j * cols + c] = values[j * L + wc];
+  }
+  return out;
+}
+
+function drawLattice(f, offset, isMode) {
+  const { ctx, w, h, sc, cols, lat, geo, X, Y } = canvasState, L = geo.length, rows = geo.rows;
+  ctx.clearRect(0, 0, w, h);
+  if (geo.kind === "III") {
+    const u = labField(f.uz, offset, cols, rows, L);
+    ctx.lineWidth = 1; ctx.strokeStyle = "#dddddd";
+    for (const [a, b] of lat.bonds) {
+      if (!isMode && Math.abs(u[a] - u[b]) > 1) continue;  // snapped bond (crack)
+      ctx.beginPath(); ctx.moveTo(X(lat.xy[a][0]), Y(lat.xy[a][1])); ctx.lineTo(X(lat.xy[b][0]), Y(lat.xy[b][1])); ctx.stroke();
+    }
+    const r = Math.max(1.2, sc * 0.22);
+    lat.xy.forEach((q, i) => {
+      ctx.fillStyle = isMode ? diverging(Math.sign(u[i]) * Math.abs(u[i]) ** 0.5) : diverging(u[i] / geo.scale);
+      ctx.beginPath(); ctx.arc(X(q[0]), Y(q[1]), r, 0, 7); ctx.fill();
+    });
+  } else {
+    const m = isMode ? 0.3 : MAG.I;
+    const ux = labField(f.ux, offset, cols, rows, L), uy = labField(f.uy, offset, cols, rows, L);
+    ctx.lineWidth = Math.max(1, sc * 0.12);
+    for (const [a, b] of lat.bonds) {
+      const dx = lat.xy[b][0] - lat.xy[a][0] + ux[b] - ux[a], dy = lat.xy[b][1] - lat.xy[a][1] + uy[b] - uy[a];
+      const st = Math.hypot(dx, dy) - 1;
+      if (!isMode && st > 2 * geo.critical) continue;  // broken bond
+      ctx.strokeStyle = isMode ? diverging(4 * st) : sequential(st / geo.critical);
+      ctx.beginPath(); ctx.moveTo(X(lat.xy[a][0] + m * ux[a]), Y(lat.xy[a][1] + m * uy[a]));
+      ctx.lineTo(X(lat.xy[b][0] + m * ux[b]), Y(lat.xy[b][1] + m * uy[b])); ctx.stroke();
+    }
+  }
+}
+
+// Crack-tip column in a window frame (first column whose crack-plane opening
+// is below the breaking threshold).
+function tipColumn(f) {
+  const geo = DATA.geometry[point.meta.model], L = geo.length, N = geo.rows / 2;
+  const u = geo.kind === "III" ? f.uz : f.uy, thr = geo.kind === "III" ? 1.0 : 0.2;
+  for (let i = 0; i < L; i++) if (u[N * L + i] - u[(N - 1) * L + i] < thr) return i;
+  return L - 1;
+}
+// The frame sequence of the current view: [frame, offset] pairs. The field of
+// view is the window's width; the tip enters MARGIN columns from the left and
+// runs right; a simulated crack that reaches the right edge is followed.
+const MARGIN = 4;
+function sequence() {
+  const L = DATA.geometry[point.meta.model].length;
+  if (view === "mode") return { cols: L, items: point.mode.map(f => [f, 0]) };
+  const first = view === "steady" ? point.steady[0] : (view === "simm" ? point.sim_minus : point.sim)[0];
+  const start = MARGIN - tipColumn(first), last = L - MARGIN - tipColumn(first);
+  if (view === "steady") {
+    const items = [];
+    for (let k = 0; k <= last - start; k++) for (let j = 0; j < point.steady.length; j += SUB) items.push([point.steady[j], start + k]);
+    return { cols: L, items };
+  }
+  const frames = view === "simm" ? point.sim_minus : point.sim;
+  const times = (view === "simm" ? point.sim_minus_speeds : point.sim_speeds).map(r => r[0]);
+  const items = frames.map((f, i) => [f, Math.min(last, start + times.filter(t => t <= i * point.sim_dt + 1e-9).length)]);
+  return { cols: L, items };
+}
+let seq = null;
+function prepareView() {
+  seq = sequence();
+  setupCanvas(seq.cols);
+}
+
 function lerp(a, b, t) { return a + (b - a) * t; }
 function diverging(t) {
   const lo = [37, 125, 224], mid = [205, 205, 205], hi = [244, 114, 48];
@@ -265,25 +325,37 @@ function speedPlot() {
 }
 
 function render() {
-  if (!point) return;
-  if (view === "mode" && !point.mode) view = "steady";
-  const frames = view === "steady" ? point.steady : view === "mode" ? point.mode : view === "simm" ? point.sim_minus : point.sim;
-  frameIndex = (frameIndex + frames.length) % frames.length;
-  draw(frames[frameIndex], view === "mode");
+  if (!point || !seq) return;
+  const n = seq.items.length;
+  frameIndex = (frameIndex + n) % n;
+  const [f, offset] = seq.items[frameIndex];
+  drawLattice(f, offset, view === "mode");
   const { p, br } = point.meta, panel = DATA.panels[current];
-  const t = view === "sim" || view === "simm" ? `t = ${(frameIndex * point.sim_dt / point.period).toFixed(1)} T` : `t = ${(frameIndex / frames.length).toFixed(2)} T`;
+  let t;
+  if (view === "steady") t = `t = ${(frameIndex * SUB / point.steady.length).toFixed(1)} T (steady state repeated)`;
+  else if (view === "mode") t = `t = ${(frameIndex / n).toFixed(2)} T`;
+  else t = `t = ${(frameIndex * point.sim_dt / point.period).toFixed(1)} T`;
   const mu = point.multiplier ? ` · μ = ${point.multiplier[0].toFixed(3)} ${point.multiplier[1] < 0 ? "−" : "+"} ${Math.abs(point.multiplier[1]).toFixed(3)}i (|μ| = ${Math.hypot(...point.multiplier).toFixed(3)})` : "";
   document.getElementById("info").innerHTML =
     `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(4)}</b> · ${panel.yshort} = <b>${p.v.toFixed(4)}</b> · <b>${p.s}</b>` +
-    (point.multiplier ? mu : p.m !== undefined ? ` · max |μ| = ${p.m.toFixed(3)}` : "") + ` · ${t}`;
+    (point.multiplier ? mu : p.m !== undefined ? ` · max |μ| = ${p.m.toFixed(3)}` : "") + ` · ${t}` +
+    (panel.model === "mode1" && view !== "mode" ? " · displacements ×3" : "");
 }
 document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
   view = b.dataset.v; frameIndex = 0;
-  document.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("on", x === b)); render();
+  document.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("on", x === b));
+  if (point) { if (view === "mode" && !point.mode) view = "steady"; if (view === "simm" && !point.sim_minus) view = "sim"; prepareView(); }
+  render();
 });
 document.getElementById("play").onclick = ev => { playing = !playing; ev.target.textContent = playing ? "❚❚" : "▶"; };
-document.getElementById("prev").onclick = () => { frameIndex--; render(); };
-document.getElementById("next").onclick = () => { frameIndex++; render(); };
+function stepPoint(d) {
+  if (!point) return;
+  const br = point.meta.br, list = br.points.filter(q => q.file), k = list.indexOf(point.meta.p);
+  const q = list[Math.min(list.length - 1, Math.max(0, k + d))];
+  if (q && q !== point.meta.p) select(br, q);
+}
+document.getElementById("prev").onclick = () => stepPoint(-1);
+document.getElementById("next").onclick = () => stepPoint(1);
 setInterval(() => { if (playing && point) { frameIndex++; render(); } }, 110);
 
 async function start() {
