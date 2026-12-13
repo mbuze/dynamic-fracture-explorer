@@ -149,37 +149,30 @@ function plot() {
   traces.push({ x: sel ? [selected.x] : [], y: sel ? [selected.v] : [], mode: "markers",
     marker: { size: 14, color: "rgba(0,0,0,0)", line: { color: "#111", width: 2 } }, showlegend: false, hoverinfo: "skip" });
   const layout = {
-    margin: { l: 60, r: 16, t: 8, b: 48 }, hovermode: "closest", dragmode: false, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    margin: { l: 60, r: 16, t: 8, b: 48 }, hovermode: "closest", dragmode: "zoom", paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
     xaxis: { title: panel.xlabel, gridcolor: "#eee", zeroline: false }, yaxis: { title: panel.ylabel, gridcolor: "#eee", zeroline: false },
     legend: { orientation: "h", y: -0.16 }, shapes: (panel.hlines || []).map(h => ({ type: "line", xref: "paper", x0: 0, x1: 1,
       y0: h, y1: h, line: { color: "#bbb", width: 1, dash: "dot" } })),
   };
-  Plotly.react("plot", traces, layout, { displayModeBar: false, responsive: true });
-}
-
-// Clicks and taps on the diagram: Plotly emits no plotly_click with
-// dragmode false, so pick the nearest point with frames (any branch of the
-// panel) in screen pixels, within 50 px; a pointer that moved more than 10 px
-// (a scroll on a phone) is not a tap.
-(() => {
+  Plotly.react("plot", traces, layout, { responsive: true, displaylogo: false,
+    modeBarButtonsToRemove: ["select2d", "lasso2d", "autoScale2d", "toImage"] });
+  // As in the Cu explorer: Plotly's own click (it fires only with a drag mode
+  // set); pick the point with frames nearest the clicked one, in pixels.
   const el = document.getElementById("plot");
-  let down = null;
-  el.addEventListener("pointerdown", ev => { down = [ev.clientX, ev.clientY]; }, true);
-  el.addEventListener("pointerup", ev => {
-    if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 10) { down = null; return; }
-    down = null;
-    const lay = el._fullLayout; if (!lay || !lay.xaxis) return;
-    const xa = lay.xaxis, ya = lay.yaxis, r = el.getBoundingClientRect();
-    const px = ev.clientX - r.left, py = ev.clientY - r.top;
+  el.removeAllListeners && el.removeAllListeners("plotly_click");
+  el.on("plotly_click", ev => {
+    const q = ev.points.find(pt => pt.data.meta !== undefined);
+    if (!q) return;
+    const xa = el._fullLayout.xaxis, ya = el._fullLayout.yaxis;
     let best = null;
     DATA.panels[current].branches.forEach(br => br.points.forEach(p => {
       if (!p.file) return;
-      const d = Math.hypot(xa._offset + xa.l2p(p.x) - px, ya._offset + ya.l2p(p.v) - py);
+      const d = Math.hypot(xa.l2p(p.x) - xa.l2p(q.x), ya.l2p(p.v) - ya.l2p(q.y));
       if (!best || d < best.d) best = { br, p, d };
     }));
-    if (best && best.d < 50) select(best.br, best.p);
-  }, true);
-})();
+    if (best) select(best.br, best.p);
+  });
+}
 
 let selectToken = 0;
 const pointCache = new Map();
