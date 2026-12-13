@@ -48,7 +48,7 @@
   </div>
   <div id="side">
     <div class="bar">
-      <button data-v="steady" class="on">steady (1 period)</button>
+      <button data-v="steady" class="on">steady</button>
       <button data-v="mode" id="modeButton" style="display:none">unstable mode</button>
       <button data-v="sim" id="simButton">zero-T simulation from it</button>
       <button data-v="simm" id="simmButton" style="display:none">push −</button>
@@ -80,13 +80,18 @@ async function loadPoint(file) {
   if (window.__POINTS__) return window.__POINTS__[file];
   return JSON.parse(new TextDecoder().decode(await decrypt("d/" + file)));
 }
+let unlocking = false;
 document.getElementById("gate").addEventListener("submit", async ev => {
   ev.preventDefault();
+  // One attempt at a time: the key derivation takes about a second, and a
+  // second Enter meanwhile used to start the app twice (duplicate tabs).
+  if (unlocking) return;
+  unlocking = true;
   const gate = document.getElementById("gate");
   try {
     KEY = await deriveKey(document.getElementById("pw").value);
     DATA = JSON.parse(new TextDecoder().decode(await decrypt("d/data.bin")));
-  } catch (e) { gate.classList.remove("bad"); void gate.offsetWidth; gate.classList.add("bad"); return; }
+  } catch (e) { unlocking = false; gate.classList.remove("bad"); void gate.offsetWidth; gate.classList.add("bad"); return; }
   gate.remove(); document.getElementById("app").classList.add("on"); start();
 });
 
