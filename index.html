@@ -49,7 +49,9 @@
   <div id="side">
     <div class="bar">
       <button data-v="steady" class="on">steady (1 period)</button>
-      <button data-v="sim">simulation from it</button>
+      <button data-v="mode" id="modeButton" style="display:none">unstable mode</button>
+      <button data-v="sim" id="simButton">zero-T simulation from it</button>
+      <button data-v="simm" id="simmButton" style="display:none">push −</button>
       <span class="sp"></span>
       <button id="play" title="play">❚❚</button>
       <button id="prev" title="←">‹</button>
@@ -158,6 +160,10 @@ async function select(br, p) {
   point = await loadPoint(p.file);
   point.meta = { br, p, model: DATA.panels[current].model };
   frameIndex = 0;
+  document.getElementById("modeButton").style.display = point.mode ? "" : "none";
+  document.getElementById("simmButton").style.display = point.sim_minus ? "" : "none";
+  document.getElementById("simButton").textContent = point.sim_minus ? "zero-T simulation: push +" : "zero-T simulation from it";
+  if (view === "simm" && !point.sim_minus) view = "sim";
   setupCanvas();
   speedPlot();
   render();
@@ -174,8 +180,28 @@ function setupCanvas() {
   const ctx = canvas.getContext("2d"); ctx.scale(ratio, ratio);
   const s = Math.min(w / (x1 - x0), h / (y1 - y0));
   const X = x => (x - x0) * s + (w - (x1 - x0) * s) / 2, Y = y => h - ((y - y0) * s + (h - (y1 - y0) * s) / 2);
-  draw = f => {
+  draw = (f, isMode) => {
     ctx.clearRect(0, 0, w, h);
+    if (geo.kind === "III" && isMode) {
+      ctx.lineWidth = 1; ctx.strokeStyle = "#e6e6e6";
+      for (const [a, b] of geo.bonds) {
+        ctx.beginPath(); ctx.moveTo(X(geo.xy[a][0]), Y(geo.xy[a][1])); ctx.lineTo(X(geo.xy[b][0]), Y(geo.xy[b][1])); ctx.stroke();
+      }
+      const r = Math.max(1.5, s * 0.22);
+      geo.xy.forEach((q, i) => { const v = f.uz[i]; ctx.fillStyle = diverging(Math.sign(v) * Math.abs(v) ** 0.5);
+        ctx.beginPath(); ctx.arc(X(q[0]), Y(q[1]), r, 0, 7); ctx.fill(); });
+      return;
+    }
+    if (geo.kind === "I" && isMode) {  // lattice displaced by 0.3 × the normalised mode
+      ctx.lineWidth = Math.max(1, s * 0.12);
+      for (const [a, b] of geo.bonds) {
+        const ax = geo.xy[a][0] + 0.3 * f.ux[a], ay = geo.xy[a][1] + 0.3 * f.uy[a];
+        const bx = geo.xy[b][0] + 0.3 * f.ux[b], by = geo.xy[b][1] + 0.3 * f.uy[b];
+        ctx.strokeStyle = diverging(4 * (Math.hypot(bx - ax, by - ay) - 1));
+        ctx.beginPath(); ctx.moveTo(X(ax), Y(ay)); ctx.lineTo(X(bx), Y(by)); ctx.stroke();
+      }
+      return;
+    }
     if (geo.kind === "III") {
       const u = f.uz, m = geo.scale;
       ctx.lineWidth = 1; ctx.strokeStyle = "#dddddd";
@@ -212,30 +238,44 @@ function speedPlot() {
   // Drop the first recentring (the tip started partway through a column) and
   // convert to the diagram's speed units.
   const scale = point.meta.p.v / point.speed;
-  const sp = point.sim_speeds.slice(1).filter(r => r[1] !== null).map(r => [r[0], r[1] * scale]);
+  const periods0 = point.sim_periods || 12;
+  // Drop the first recentring; convert units; a tip that stops advancing for
+  // more than three periods before the end is shown as an arrest (speed 0).
+  const series = raw => {
+    const out = raw.slice(1).filter(r => r[1] !== null).map(r => [r[0] / point.period, r[1] * scale]);
+    const lastT = raw.length ? raw[raw.length - 1][0] / point.period : 0;
+    if (periods0 - lastT > 3) out.push([lastT + 1, 0], [periods0, 0]);
+    return out;
+  };
+  const sp = series(point.sim_speeds);
+  const spm = point.sim_minus_speeds ? series(point.sim_minus_speeds) : null;
   // At least ±25% of the steady speed, so a stable crack reads as a flat line.
   const periods = point.sim_periods || 12;
-  const v0 = point.meta.p.v, vals = sp.map(r => r[1]).concat([v0]);
+  const v0 = point.meta.p.v, vals = sp.concat(spm || []).map(r => r[1]).concat([v0]);
   const lo = Math.min(...vals, 0.75 * v0), hi = Math.max(...vals, 1.25 * v0);
   Plotly.react("speed", [
-    { x: sp.map(r => r[0] / point.period), y: sp.map(r => r[1]), mode: "lines+markers", line: { color: "#257de0", width: 1.5 },
-      marker: { size: 4 }, name: "simulation", hovertemplate: "%{x:.1f} periods, %{y:.4f}<extra></extra>" },
+    { x: sp.map(r => r[0]), y: sp.map(r => r[1]), mode: "lines+markers", line: { color: "#257de0", width: 1.5 },
+      marker: { size: 4 }, name: spm ? "push +" : "simulation", hovertemplate: "%{x:.1f} periods, %{y:.4f}<extra></extra>" },
+    ...(spm ? [{ x: spm.map(r => r[0]), y: spm.map(r => r[1]), mode: "lines+markers", line: { color: "#f47230", width: 1.5 },
+      marker: { size: 4 }, name: "push −", hovertemplate: "%{x:.1f} periods, %{y:.4f}<extra></extra>" }] : []),
     { x: [0, periods], y: [v0, v0], mode: "lines", line: { color: "#999", dash: "dot", width: 1 }, name: "steady", hoverinfo: "skip" },
-  ], { margin: { l: 60, r: 16, t: 4, b: 34 }, showlegend: false, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+  ], { margin: { l: 60, r: 16, t: 4, b: 34 }, showlegend: !!spm, legend: { orientation: "h", x: 0, y: 1.15 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
     xaxis: { title: "periods", gridcolor: "#eee", zeroline: false, range: [0, periods] },
     yaxis: { title: DATA.panels[current].yshort, gridcolor: "#eee", zeroline: false, range: [lo, hi] } }, { displayModeBar: false, responsive: true });
 }
 
 function render() {
   if (!point) return;
-  const frames = view === "steady" ? point.steady : point.sim;
+  if (view === "mode" && !point.mode) view = "steady";
+  const frames = view === "steady" ? point.steady : view === "mode" ? point.mode : view === "simm" ? point.sim_minus : point.sim;
   frameIndex = (frameIndex + frames.length) % frames.length;
-  draw(frames[frameIndex]);
+  draw(frames[frameIndex], view === "mode");
   const { p, br } = point.meta, panel = DATA.panels[current];
-  const t = view === "steady" ? `t = ${(frameIndex / frames.length).toFixed(2)} T` : `t = ${(frameIndex * point.sim_dt / point.period).toFixed(1)} T`;
+  const t = view === "sim" || view === "simm" ? `t = ${(frameIndex * point.sim_dt / point.period).toFixed(1)} T` : `t = ${(frameIndex / frames.length).toFixed(2)} T`;
+  const mu = point.multiplier ? ` · μ = ${point.multiplier[0].toFixed(3)} ${point.multiplier[1] < 0 ? "−" : "+"} ${Math.abs(point.multiplier[1]).toFixed(3)}i (|μ| = ${Math.hypot(...point.multiplier).toFixed(3)})` : "";
   document.getElementById("info").innerHTML =
     `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(4)}</b> · ${panel.yshort} = <b>${p.v.toFixed(4)}</b> · <b>${p.s}</b>` +
-    (p.m !== undefined ? ` · max |μ| = ${p.m.toFixed(3)}` : "") + ` · ${t}`;
+    (point.multiplier ? mu : p.m !== undefined ? ` · max |μ| = ${p.m.toFixed(3)}` : "") + ` · ${t}`;
 }
 document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
   view = b.dataset.v; frameIndex = 0;
@@ -246,7 +286,7 @@ document.getElementById("prev").onclick = () => { frameIndex--; render(); };
 document.getElementById("next").onclick = () => { frameIndex++; render(); };
 setInterval(() => { if (playing && point) { frameIndex++; render(); } }, 110);
 
-function start() {
+async function start() {
   tabs();
   // Optional selection from the URL: #panel,branch,point,view (e.g. #0,0,45,sim).
   const h = location.hash.slice(1).split(",");
@@ -259,7 +299,8 @@ function start() {
   const panel = DATA.panels[current], br = panel.branches[h.length >= 3 ? +h[1] : 0] || panel.branches[0];
   const withFrames = br.points.filter(q => q.file);
   const p = h.length >= 3 ? withFrames[Math.min(+h[2], withFrames.length - 1)] : withFrames[0];
-  if (p) select(br, p);
+  if (p) await select(br, p);
+  if (h[3] === "mode" && point && point.mode) document.getElementById("modeButton").click();
 }
 </script>
 </body>
