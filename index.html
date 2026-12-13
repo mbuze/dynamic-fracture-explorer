@@ -4,141 +4,61 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Moving cracks</title>
+<title>Steady cracks</title>
 <style>
-  .viz-root {
-    color-scheme: light;
-    --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666; --line: #e4e4e4;
-    --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --accent: #ec4647;
-  }
+  :root { --bg: #ffffff; --fg: #1f1f1f; --muted: #8a8a8a; --line: #e4e4e4; --accent: #d62728; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--surface-1); color: var(--text-primary);
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
   #gate { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
   #gate input { width: 220px; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line);
     border-radius: 6px; outline: none; text-align: center; letter-spacing: 0.1em; }
   #gate.bad input { border-color: var(--accent); animation: shake 0.3s; }
   @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
-  #app { display: none; max-width: 1100px; margin: 0 auto; padding: 28px 20px 60px; }
-  #app.on { display: block; }
-  h1 { font-size: 26px; margin: 0 0 4px; font-weight: 650; }
-  h2 { font-size: 19px; margin: 40px 0 6px; font-weight: 620; }
-  .sub { color: var(--text-secondary); margin: 0 0 18px; }
-  p { margin: 8px 0; max-width: 820px; }
-  .muted { color: var(--text-secondary); font-size: 13px; }
-  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-  @media (max-width: 860px) { .row { grid-template-columns: 1fr; } }
-  .chart { height: 360px; }
-  .anim { border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
-  .anim canvas { width: 100%; display: block; }
-  .controls { display: flex; gap: 8px; align-items: center; padding-top: 6px; font-size: 13px; color: var(--text-secondary); }
-  .controls button { border: 1px solid var(--line); background: #fff; border-radius: 5px; padding: 3px 10px; cursor: pointer; font: inherit; }
-  table { border-collapse: collapse; margin: 10px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
-  th, td { border-bottom: 1px solid var(--line); padding: 6px 12px; text-align: left; }
-  th { font-weight: 600; }
-  .key { display: inline-block; width: 26px; height: 0; border-top: 2px solid var(--text-primary); vertical-align: middle; margin: 0 4px 0 10px; }
-  .key.dash { border-top-style: dashed; } .key.dot { border-top-style: dotted; }
+  #app { display: none; height: 100%; }
+  #app.on { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #left { display: flex; flex-direction: column; min-height: 0; }
+  #side { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .bar { display: flex; gap: 6px; padding: 12px 14px 8px; align-items: center; }
+  .bar button { border: 1px solid var(--line); background: #fff; color: var(--fg); border-radius: 5px;
+    padding: 5px 12px; font: inherit; cursor: pointer; }
+  .bar button.on { border-color: #333; }
+  .bar .sp { flex: 1; }
+  #plot { flex: 1; min-height: 0; }
+  #legend { padding: 0 14px 12px; color: var(--muted); }
+  #frame { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 6px 10px; }
+  #frame canvas { width: 100%; }
+  #frame .empty { color: var(--muted); font-size: 18px; }
+  #speed { height: 170px; }
+  #info { padding: 6px 14px 14px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 2.2em; }
+  #info b { color: var(--fg); font-weight: 600; }
+  @media (max-width: 900px) {
+    #app.on { grid-template-columns: 1fr; height: auto; }
+    #left { height: 70vh; } #side { border-left: 0; border-top: 1px solid var(--line); min-height: 70vh; }
+  }
 </style>
 </head>
-<body class="viz-root">
+<body>
 <form id="gate" autocomplete="off"><input id="pw" type="password" autofocus aria-label="password"></form>
 <div id="app">
-  <h1>Moving cracks as periodic orbits</h1>
-  <p class="sub">Ginnel, milestone M10 (dynamic fracture), December 2026. Lattice models; realistic potentials next.</p>
-
-  <p>A crack running steadily through a crystal breaks the same bonds in the same way, one lattice spacing
-  further on each time. So after a time <i>T</i> the whole picture repeats, shifted by one atom: a
-  <b>periodic orbit up to a lattice shift</b>, with the crack speed 1/<i>T</i>. Ginnel finds such states
-  directly by Newton's method, from forces alone, unstable ones included, and reads their stability off the
-  Floquet multipliers. Two classical phenomena of lattice fracture then become computable objects: the
-  <b>minimum speed</b> of steady cracks is a fold of the branch, and the <b>loss of stability</b> of fast
-  cracks is a bifurcation where multipliers leave the unit circle. Molecular dynamics only shows where a crack
-  settles; it cannot show the unstable steady cracks that decide both.</p>
-
-  <h2>1 · One period of a steady crack</h2>
-  <div class="row">
-    <div class="anim"><canvas id="animA" height="180"></canvas>
-      <div class="controls"><button data-anim="A">pause</button><span id="infoA"></span></div></div>
-    <div>
-      <p>Kessler–Levine lattice (mode III: atoms move out of the page; colour = displacement, blue down,
-      orange up). The window moves with the tip: each period, one column of broken lattice enters on the
-      left and one of intact lattice leaves on the right, so the far field is exact. Bonds across the crack
-      plane that have snapped are not drawn.</p>
-      <p class="muted">N = 3 (8 rows), α = 40, η = 0.25, Δ = 1.25 Δ<sub>G</sub>. Check: the energy dissipated per
-      period equals the energy released per column to 1e-9.</p>
+  <div id="left">
+    <div class="bar" id="tabs"></div>
+    <div id="plot"></div>
+    <div id="legend">solid: stable · dashed: unstable · dotted: not computed · ● fold · click a point</div>
+  </div>
+  <div id="side">
+    <div class="bar">
+      <button data-v="steady" class="on">steady (1 period)</button>
+      <button data-v="sim">simulation from it</button>
+      <span class="sp"></span>
+      <button id="play" title="play">❚❚</button>
+      <button id="prev" title="←">‹</button>
+      <button id="next" title="→">›</button>
     </div>
+    <div id="frame"><span class="empty">·</span></div>
+    <div id="speed"></div>
+    <div id="info"></div>
   </div>
-
-  <h2>2 · The velocity gap is a fold</h2>
-  <div class="row">
-    <div id="chartGap" class="chart"></div>
-    <div>
-      <p>Following steady cracks down in load (grip displacement Δ, in units of the Griffith value), the
-      branch of fast stable cracks turns back at a <b>fold</b>: below that load no steady crack exists, and
-      slower steady cracks need <i>more</i> load. Those are unstable, and molecular dynamics never sees
-      them. The fold sits at about a quarter of the wave speed, as Marder and Gross predicted for lattice
-      models.</p>
-      <p class="muted"><span class="key"></span>stable<span class="key dash"></span>unstable · markers: folds ·
-      cross: Kessler and Levine's point v = 0.1 on the unstable branch (large α; not yet reached here, the
-      branch stalls at v = 0.14 where the instability grows ×100 per period).</p>
-    </div>
-  </div>
-
-  <h2>3 · Fast cracks lose stability</h2>
-  <div class="row">
-    <div id="chartOnset" class="chart"></div>
-    <div id="chartGrowth" class="chart"></div>
-  </div>
-  <p>Left: along the branch of fast cracks a pair of Floquet multipliers near −1 grows and crosses the unit
-  circle (a Neimark–Sacker point, close to period doubling): onset at Δ/Δ<sub>G</sub> = 1.2706 with frequency
-  Im ω = 3.2646, against Kessler and Levine's 1.2693 and 3.272 (0.10%, 0.23%; theirs from a coarse time grid).
-  Converged in window length and time step (three runs overlap). Right: start a simulation from the unstable
-  steady crack at 1.28 Δ<sub>G</sub> plus a tiny push along the unstable mode: the deviation grows by the
-  computed multiplier, |m| = 1.536, every period, until the nonlinearity takes over.</p>
-  <div class="row">
-    <div class="anim"><canvas id="animD" height="200"></canvas><div class="controls"><span id="infoD"></span></div></div>
-    <p class="muted">The unstable mode on the steady crack (N = 8, 18 rows; colour = mode amplitude, compressed
-    scale): localised
-    at the tip, decaying slowly behind it and fast ahead of it, as Kessler and Levine found.</p>
-  </div>
-
-  <h2>4 · In-plane (mode I) cracks</h2>
-  <div class="row">
-    <div class="anim"><canvas id="animB" height="190"></canvas>
-      <div class="controls"><button data-anim="B">pause</button><span id="infoB"></span></div></div>
-    <div id="chartMode1" class="chart"></div>
-  </div>
-  <p>A triangular lattice with central bonds that snap (smoothly), viscous damping, full geometric
-  nonlinearity, and every bond free to break, so the crack may leave its plane (colour = bond stretch).
-  The steady branch turns at a fold at 1.247 Δ<sub>G</sub> (v = 0.455 c<sub>t</sub>), then snakes through more
-  folds while growing more unstable. Upwards the speed peaks near 0.69 c<sub>t</sub> at 1.49 Δ<sub>G</sub> and then
-  falls; in simulation the crack branches from about 1.5 Δ<sub>G</sub> (below). Marder and Gross's linear model:
-  v<sub>min</sub> ≈ 0.33 c<sub>t</sub>, instability ≈ 0.56 c<sub>t</sub> (grey lines). This model has no published
-  numbers: the checks are the exact energy balance (1e-8) and the far field.</p>
-  <div class="anim"><canvas id="animC" height="200"></canvas>
-    <div class="controls"><button data-anim="C">pause</button><span id="infoC"></span></div></div>
-  <p class="muted">Direct simulation at 1.6 Δ<sub>G</sub> from a smooth notch (fixed frame, not recentred): the tip
-  splits and the crack leaves its plane.</p>
-
-  <h2>5 · Where this stands</h2>
-  <table>
-    <tr><th></th><th>Ginnel</th><th>Reference</th></tr>
-    <tr><td>Kessler–Levine instability onset Δ/Δ<sub>G</sub></td><td>1.27056</td><td>1.2693 (Kessler & Levine 2001)</td></tr>
-    <tr><td>Instability frequency Im ω</td><td>3.2646</td><td>3.272</td></tr>
-    <tr><td>Minimum speed (fold), mode III, α = 40</td><td>0.26 c</td><td>≈ c/4 (Marder & Gross 1995)</td></tr>
-    <tr><td>Minimum speed (fold), mode I</td><td>0.455 c<sub>t</sub></td><td>0.33 c<sub>t</sub> (linear model)</td></tr>
-    <tr><td>Energy balance of steady cracks</td><td>1e-9 (III), 1e-8 (I)</td><td>exact</td></tr>
-  </table>
-  <p><b>What is new and what is not.</b> For these lattice models, Kessler and Levine (and Slepyan, Marder and
-  Gross before them) computed steady cracks, unstable ones included, with a solver specialised to
-  nearest-neighbour springs on a fixed crack line. Here the same answers come from a method that only needs
-  forces. That is the point: next comes the same computation with realistic interatomic potentials and
-  flexible boundary conditions from continuum elasticity (NCFlex, Buze &amp; Kermode 2021) in place of the thin
-  strip, where the minimum crack speed and the instability onset have so far only been read off molecular
-  dynamics.</p>
-  <p class="muted">Not yet done: the strongly unstable slow branch (needs multiple shooting with the lattice
-  shift), cheaper linear algebra for the many weakly damped modes of larger lattices, the period-2 and
-  oscillating-tip states beyond the instability.</p>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 <script>
@@ -151,8 +71,12 @@ async function deriveKey(pw) {
     base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
 async function decrypt(url) {
-  const buf = new Uint8Array(await (await fetch(url, { cache: "no-store" })).arrayBuffer());
+  const buf = new Uint8Array(await (await fetch(url, { cache: url.endsWith("data.bin") ? "no-store" : "default" })).arrayBuffer());
   return crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, KEY, buf.slice(12));
+}
+async function loadPoint(file) {
+  if (window.__POINTS__) return window.__POINTS__[file];
+  return JSON.parse(new TextDecoder().decode(await decrypt("d/" + file)));
 }
 document.getElementById("gate").addEventListener("submit", async ev => {
   ev.preventDefault();
@@ -164,170 +88,178 @@ document.getElementById("gate").addEventListener("submit", async ev => {
   gate.remove(); document.getElementById("app").classList.add("on"); start();
 });
 
-const CSS = getComputedStyle(document.body);
-const C = n => CSS.getPropertyValue(n).trim();
-const LAYOUT = (x, y) => ({
-  margin: { l: 56, r: 14, t: 10, b: 46 }, font: { family: "inherit", size: 12, color: C("--text-primary") },
-  paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", hovermode: "closest",
-  xaxis: { title: x, gridcolor: C("--line"), zeroline: false }, yaxis: { title: y, gridcolor: C("--line"), zeroline: false },
-  legend: { orientation: "h", y: -0.22 },
-});
-const CONFIG = { displayModeBar: false, responsive: true };
+const COLOURS = ["#257de0", "#f47230", "#00b894"];
+const DASH = { stable: "solid", unstable: "dash", unknown: "dot" };
+let current = 0, selected = null, view = "steady", frameIndex = 0, playing = true, point = null, draw = null;
 
-// Split a branch into runs of equal stability (drawn solid / dashed / dotted).
-function runs(points, color, name, xs = p => p.x, ys = p => p.v) {
-  const traces = []; let cur = null;
-  const dash = { stable: "solid", unstable: "dash", unknown: "dot" };
-  points.forEach((p, i) => {
-    if (!cur || cur.s !== p.s) {
-      if (cur) cur.x.push(xs(p)), cur.y.push(ys(p));  // join the runs
-      cur = { s: p.s, x: [], y: [] }; traces.push(cur);
-    }
-    cur.x.push(xs(p)); cur.y.push(ys(p));
+function tabs() {
+  const bar = document.getElementById("tabs");
+  DATA.panels.forEach((p, i) => {
+    const b = document.createElement("button"); b.textContent = p.tab; if (i === 0) b.classList.add("on");
+    b.onclick = () => { current = i; bar.querySelectorAll("button").forEach((x, j) => x.classList.toggle("on", j === i)); plot(); };
+    bar.appendChild(b);
   });
-  return traces.map((t, i) => ({
-    x: t.x, y: t.y, mode: "lines", line: { color, width: 2, dash: dash[t.s] }, name,
-    legendgroup: name, showlegend: i === 0, hovertemplate: `${name} · ${t.s}<br>Δ/Δ<sub>G</sub> %{x:.4f}<br>v %{y:.4f}<extra></extra>`,
-  }));
-}
-function folds(list, color, name) {
-  return { x: list.map(f => f.x), y: list.map(f => f.v), mode: "markers", name: name + " folds",
-    marker: { size: 9, color, line: { color: "#fff", width: 2 } }, showlegend: false,
-    hovertemplate: "fold<br>Δ/Δ<sub>G</sub> %{x:.5f}<br>v %{y:.4f}<extra></extra>" };
 }
 
-function charts() {
-  const kl = DATA.curves.kl_n3;
-  Plotly.newPlot("chartGap", [
-    ...runs(kl.a40.points, C("--series-1"), "α = 40"), folds(kl.a40.folds, C("--series-1"), "α = 40"),
-    ...runs(kl.a100.points, C("--series-2"), "α = 100"), folds(kl.a100.folds, C("--series-2"), "α = 100"),
-    { x: [kl.reference.x], y: [kl.reference.v], mode: "markers", name: "Kessler–Levine v = 0.1",
-      marker: { symbol: "x", size: 10, color: C("--text-primary") },
-      hovertemplate: "Kessler–Levine (large α)<br>Δ/Δ<sub>G</sub> 1.2140, v = 0.1<extra></extra>" },
-  ], LAYOUT("driving Δ / Δ<sub>G</sub>", "speed v / c"), CONFIG);
-
-  const n8 = DATA.curves.kl_n8;
-  const ref = Object.entries(n8.refined).map(([tag, rows], i) => ({
-    x: rows.map(r => r.x), y: rows.map(r => r.m), mode: "markers", name: tag.replace("_", ", "),
-    marker: { size: 8, color: [C("--series-1"), C("--series-2"), C("--series-3")][i], symbol: ["circle", "square", "diamond"][i] },
-    hovertemplate: `${tag}<br>Δ/Δ<sub>G</sub> %{x:.3f}<br>|m| %{y:.4f}<extra></extra>`,
-  }));
-  const L = LAYOUT("driving Δ / Δ<sub>G</sub>", "|m| of the pair near −1");
-  L.shapes = [
-    { type: "line", xref: "paper", x0: 0, x1: 1, y0: 1, y1: 1, line: { color: C("--text-secondary"), width: 1, dash: "dot" } },
-    { type: "line", x0: n8.theirs.x, x1: n8.theirs.x, yref: "paper", y0: 0, y1: 1, line: { color: C("--text-secondary"), width: 1 } },
-  ];
-  L.annotations = [{ x: n8.theirs.x, y: 1, yref: "paper", text: "Kessler–Levine onset", showarrow: false,
-    xanchor: "right", yanchor: "top", font: { size: 11, color: C("--text-secondary") } }];
-  Plotly.newPlot("chartOnset", [
-    { x: n8.sweep.map(r => r.x), y: n8.sweep.map(r => r.m), mode: "lines+markers", name: "sweep (80 columns)",
-      line: { color: C("--text-secondary"), width: 1.5 }, marker: { size: 5, color: C("--text-secondary") },
-      hovertemplate: "Δ/Δ<sub>G</sub> %{x:.3f}<br>|m| %{y:.4f}<extra></extra>" }, ...ref,
-  ], L, CONFIG);
-
-  const D = DATA.frames.kl_unstable, m = Math.hypot(...D.multiplier);
-  const k = D.deviations.map((_, i) => i);
-  const G = LAYOUT("periods", "deviation from the steady crack");
-  G.legend = { orientation: "h", y: -0.22, x: 0 };
-  G.yaxis.type = "log";
-  Plotly.newPlot("chartGrowth", [
-    { x: k, y: D.deviations, mode: "markers", name: "simulation", marker: { size: 8, color: C("--series-1") },
-      hovertemplate: "period %{x}<br>%{y:.3e}<extra></extra>" },
-    { x: k, y: k.map(i => D.deviations[0] * m ** i), mode: "lines", name: `|m|^k (|m| = ${m.toFixed(3)})`,
-      line: { color: C("--series-2"), width: 2, dash: "dash" }, hoverinfo: "skip" },
-  ], G, CONFIG);
-
-  const md = DATA.curves.mode1;
-  const M = LAYOUT("driving Δ / Δ<sub>G</sub>", "speed v / c<sub>t</sub>");
-  M.shapes = [md.marder_gross.v_min, md.marder_gross.v_c].map(v => ({ type: "line", xref: "paper", x0: 0, x1: 1, y0: v, y1: v,
-    line: { color: C("--text-secondary"), width: 1, dash: "dot" } }));
-  Plotly.newPlot("chartMode1", [
-    ...runs(md.down.points, C("--series-1"), "down from 1.4 Δ<sub>G</sub>"), folds(md.down.folds, C("--series-1"), "down"),
-    ...runs(md.up.points, C("--series-3"), "up from 1.4 Δ<sub>G</sub>"),
-  ], M, CONFIG);
+function plot() {
+  const panel = DATA.panels[current], traces = [];
+  panel.branches.forEach((br, bi) => {
+    const colour = COLOURS[bi % COLOURS.length];
+    let run = null, first = true;
+    br.points.forEach(p => {
+      if (!run || run.s !== p.s) {
+        if (run) { run.x.push(p.x); run.y.push(p.v); run.ids.push(p.id); }
+        run = { s: p.s, x: [], y: [], ids: [] };
+        traces.push({ x: run.x, y: run.y, customdata: run.ids, mode: "lines", name: br.name, legendgroup: br.name,
+          showlegend: first, line: { color: colour, width: 2, dash: DASH[p.s] },
+          hovertemplate: `${br.name} · ${p.s}<br>%{x:.4f}, %{y:.4f}<extra></extra>`, meta: bi });
+        first = false; run.trace = traces[traces.length - 1];
+      }
+      run.x.push(p.x); run.y.push(p.v); run.ids.push(p.id);
+    });
+    const withFrames = br.points.filter(p => p.file);
+    traces.push({ x: withFrames.map(p => p.x), y: withFrames.map(p => p.v), customdata: withFrames.map(p => p.id),
+      mode: "markers", marker: { size: 7, color: colour, opacity: 0.35 }, showlegend: false, meta: bi,
+      hovertemplate: "%{x:.4f}, %{y:.4f}<extra>click</extra>" });
+    if (br.folds.length) traces.push({ x: br.folds.map(f => f.x), y: br.folds.map(f => f.v), mode: "markers",
+      marker: { size: 10, color: colour, line: { color: "#fff", width: 2 } }, showlegend: false, hoverinfo: "skip" });
+  });
+  (panel.marks || []).forEach(m => traces.push({ x: [m.x], y: [m.y], mode: "markers+text", text: [m.label],
+    textposition: "top center", textfont: { size: 11, color: "#666" }, marker: { symbol: "x", size: 9, color: "#333" },
+    showlegend: false, hoverinfo: "skip" }));
+  if (selected && selected.panel === current) traces.push({ x: [selected.x], y: [selected.v], mode: "markers",
+    marker: { size: 13, color: "rgba(0,0,0,0)", line: { color: "#111", width: 2 } }, showlegend: false, hoverinfo: "skip" });
+  const layout = {
+    margin: { l: 60, r: 16, t: 8, b: 48 }, hovermode: "closest", paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    xaxis: { title: panel.xlabel, gridcolor: "#eee", zeroline: false }, yaxis: { title: panel.ylabel, gridcolor: "#eee", zeroline: false },
+    legend: { orientation: "h", y: -0.16 }, shapes: (panel.hlines || []).map(h => ({ type: "line", xref: "paper", x0: 0, x1: 1,
+      y0: h, y1: h, line: { color: "#bbb", width: 1, dash: "dot" } })),
+  };
+  Plotly.react("plot", traces, layout, { displayModeBar: false, responsive: true });
+  const el = document.getElementById("plot");
+  el.removeAllListeners && el.removeAllListeners("plotly_click");
+  el.on("plotly_click", ev => {
+    const pt = ev.points[0]; if (pt.data.meta === undefined) return;
+    const br = DATA.panels[current].branches[pt.data.meta];
+    // nearest point with frames
+    let best = null;
+    for (const p of br.points) if (p.file) {
+      const d = Math.hypot((p.x - pt.x) / 0.01, (p.y - pt.y) / 0.01);
+      if (!best || d < best.d) best = { p, d };
+    }
+    if (best) select(br, best.p);
+  });
 }
 
-// ---------- lattice animations (canvas) ----------
-function lerp(a, b, t) { return a + (b - a) * t; }
-function diverging(t) {  // t in [-1, 1]: blue – grey – orange
-  const lo = [37, 125, 224], mid = [200, 200, 200], hi = [244, 114, 48];
-  const [a, b, s] = t < 0 ? [mid, lo, -t] : [mid, hi, t];
-  return `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], Math.min(1, s)))).join(",")})`;
+async function select(br, p) {
+  selected = { panel: current, x: p.x, v: p.v };
+  plot();
+  document.getElementById("info").textContent = "loading…";
+  point = await loadPoint(p.file);
+  point.meta = { br, p, model: DATA.panels[current].model };
+  frameIndex = 0;
+  setupCanvas();
+  speedPlot();
+  render();
 }
-function sequential(t) {  // t in [0, 1]: light grey to deep orange
-  const a = [210, 210, 210], b = [196, 70, 0];
-  return `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], Math.min(1, Math.max(0, t))))).join(",")})`;
-}
-function setup(canvas, xy) {
-  // Size the canvas to the lattice's aspect ratio (long thin strips).
-  const xs = xy.map(p => p[0]), ys = xy.map(p => p[1]);
+
+function setupCanvas() {
+  const geo = DATA.geometry[point.meta.model];
+  const frame = document.getElementById("frame"); frame.innerHTML = "";
+  const canvas = document.createElement("canvas"); frame.appendChild(canvas);
+  const xs = geo.xy.map(q => q[0]), ys = geo.xy.map(q => q[1]);
   const x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, y0 = Math.min(...ys) - 1.5, y1 = Math.max(...ys) + 1.5;
-  const ratio = window.devicePixelRatio || 1, w = canvas.clientWidth;
-  const h = Math.max(70, Math.round(w * (y1 - y0) / (x1 - x0)));
+  const ratio = window.devicePixelRatio || 1, w = frame.clientWidth - 20, h = Math.max(80, Math.round(w * (y1 - y0) / (x1 - x0)));
   canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.height = h + "px";
   const ctx = canvas.getContext("2d"); ctx.scale(ratio, ratio);
   const s = Math.min(w / (x1 - x0), h / (y1 - y0));
-  return { ctx, w, h, X: x => (x - x0) * s + (w - (x1 - x0) * s) / 2, Y: y => h - ((y - y0) * s + (h - (y1 - y0) * s) / 2), s };
+  const X = x => (x - x0) * s + (w - (x1 - x0) * s) / 2, Y = y => h - ((y - y0) * s + (h - (y1 - y0) * s) / 2);
+  draw = f => {
+    ctx.clearRect(0, 0, w, h);
+    if (geo.kind === "III") {
+      const u = f.uz, m = geo.scale;
+      ctx.lineWidth = 1; ctx.strokeStyle = "#dddddd";
+      for (const [a, b] of geo.bonds) {
+        if (Math.abs(u[a] - u[b]) > 1) continue;
+        ctx.beginPath(); ctx.moveTo(X(geo.xy[a][0]), Y(geo.xy[a][1])); ctx.lineTo(X(geo.xy[b][0]), Y(geo.xy[b][1])); ctx.stroke();
+      }
+      const r = Math.max(1.5, s * 0.22);
+      geo.xy.forEach((q, i) => { ctx.fillStyle = diverging(u[i] / m); ctx.beginPath(); ctx.arc(X(q[0]), Y(q[1]), r, 0, 7); ctx.fill(); });
+    } else {
+      ctx.lineWidth = Math.max(1, s * 0.12);
+      for (const [a, b] of geo.bonds) {
+        const ax = geo.xy[a][0] + f.ux[a], ay = geo.xy[a][1] + f.uy[a], bx = geo.xy[b][0] + f.ux[b], by = geo.xy[b][1] + f.uy[b];
+        const st = Math.hypot(bx - ax, by - ay) - 1;
+        if (st > 2 * geo.critical) continue;
+        ctx.strokeStyle = sequential(st / geo.critical);
+        ctx.beginPath(); ctx.moveTo(X(ax), Y(ay)); ctx.lineTo(X(bx), Y(by)); ctx.stroke();
+      }
+    }
+  };
 }
-const players = {};
-function play(id, frames, draw, info) {
-  const state = { k: 0, on: true }; players[id] = state;
-  const tick = () => { if (state.on) { draw(frames[state.k]); info(state.k); state.k = (state.k + 1) % frames.length; } };
-  tick(); setInterval(tick, 90);
+function lerp(a, b, t) { return a + (b - a) * t; }
+function diverging(t) {
+  const lo = [37, 125, 224], mid = [205, 205, 205], hi = [244, 114, 48];
+  const [a, b, s] = t < 0 ? [mid, lo, -t] : [mid, hi, t];
+  return `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], Math.min(1, s)))).join(",")})`;
 }
-document.addEventListener("click", ev => {
-  const b = ev.target.closest("button[data-anim]"); if (!b) return;
-  const st = players[b.dataset.anim]; st.on = !st.on; b.textContent = st.on ? "pause" : "play";
+function sequential(t) {
+  const a = [215, 215, 215], b = [196, 70, 0];
+  return `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], Math.min(1, Math.max(0, t))))).join(",")})`;
+}
+
+function speedPlot() {
+  // Drop the first recentring (the tip started partway through a column) and
+  // convert to the diagram's speed units.
+  const scale = point.meta.p.v / point.speed;
+  const sp = point.sim_speeds.slice(1).filter(r => r[1] !== null).map(r => [r[0], r[1] * scale]);
+  // At least ±25% of the steady speed, so a stable crack reads as a flat line.
+  const periods = point.sim_periods || 12;
+  const v0 = point.meta.p.v, vals = sp.map(r => r[1]).concat([v0]);
+  const lo = Math.min(...vals, 0.75 * v0), hi = Math.max(...vals, 1.25 * v0);
+  Plotly.react("speed", [
+    { x: sp.map(r => r[0] / point.period), y: sp.map(r => r[1]), mode: "lines+markers", line: { color: "#257de0", width: 1.5 },
+      marker: { size: 4 }, name: "simulation", hovertemplate: "%{x:.1f} periods, %{y:.4f}<extra></extra>" },
+    { x: [0, periods], y: [v0, v0], mode: "lines", line: { color: "#999", dash: "dot", width: 1 }, name: "steady", hoverinfo: "skip" },
+  ], { margin: { l: 60, r: 16, t: 4, b: 34 }, showlegend: false, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    xaxis: { title: "periods", gridcolor: "#eee", zeroline: false, range: [0, periods] },
+    yaxis: { title: DATA.panels[current].yshort, gridcolor: "#eee", zeroline: false, range: [lo, hi] } }, { displayModeBar: false, responsive: true });
+}
+
+function render() {
+  if (!point) return;
+  const frames = view === "steady" ? point.steady : point.sim;
+  frameIndex = (frameIndex + frames.length) % frames.length;
+  draw(frames[frameIndex]);
+  const { p, br } = point.meta, panel = DATA.panels[current];
+  const t = view === "steady" ? `t = ${(frameIndex / frames.length).toFixed(2)} T` : `t = ${(frameIndex * point.sim_dt / point.period).toFixed(1)} T`;
+  document.getElementById("info").innerHTML =
+    `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(4)}</b> · ${panel.yshort} = <b>${p.v.toFixed(4)}</b> · <b>${p.s}</b>` +
+    (p.m !== undefined ? ` · max |μ| = ${p.m.toFixed(3)}` : "") + ` · ${t}`;
+}
+document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
+  view = b.dataset.v; frameIndex = 0;
+  document.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("on", x === b)); render();
 });
-
-function modeIII(canvasId, F, uz, colourBy, label) {
-  const view = setup(document.getElementById(canvasId), F.xy), { ctx } = view;
-  return u => {
-    ctx.clearRect(0, 0, view.w, view.h);
-    const c = colourBy(u);
-    ctx.lineWidth = 1;
-    for (const [a, b] of F.bonds) {
-      if (Math.abs(u[a] - u[b]) > 1 && colourBy === uzColour) continue;  // snapped bond
-      ctx.strokeStyle = "#d9d9d9"; ctx.beginPath();
-      ctx.moveTo(view.X(F.xy[a][0]), view.Y(F.xy[a][1])); ctx.lineTo(view.X(F.xy[b][0]), view.Y(F.xy[b][1])); ctx.stroke();
-    }
-    const r = Math.max(2, view.s * 0.22);
-    F.xy.forEach((p, i) => { ctx.fillStyle = c[i]; ctx.beginPath(); ctx.arc(view.X(p[0]), view.Y(p[1]), r, 0, 7); ctx.fill(); });
-  };
-}
-function uzColour(u) { const m = Math.max(...u.map(Math.abs)); return u.map(v => diverging(v / m)); }
-
-function modeI(canvasId, F) {
-  const view = setup(document.getElementById(canvasId), F.xy), { ctx } = view;
-  return k => {
-    const ux = F.ux[k], uy = F.uy[k];
-    ctx.clearRect(0, 0, view.w, view.h); ctx.lineWidth = Math.max(1, view.s * 0.12);
-    for (const [a, b] of F.bonds) {
-      const ax = F.xy[a][0] + ux[a], ay = F.xy[a][1] + uy[a], bx = F.xy[b][0] + ux[b], by = F.xy[b][1] + uy[b];
-      const stretch = Math.hypot(bx - ax, by - ay) - 1;
-      if (stretch > 2 * F.critical) continue;  // broken
-      ctx.strokeStyle = sequential(stretch / F.critical); ctx.beginPath();
-      ctx.moveTo(view.X(ax), view.Y(ay)); ctx.lineTo(view.X(bx), view.Y(by)); ctx.stroke();
-    }
-  };
-}
+document.getElementById("play").onclick = ev => { playing = !playing; ev.target.textContent = playing ? "❚❚" : "▶"; };
+document.getElementById("prev").onclick = () => { frameIndex--; render(); };
+document.getElementById("next").onclick = () => { frameIndex++; render(); };
+setInterval(() => { if (playing && point) { frameIndex++; render(); } }, 110);
 
 function start() {
-  charts();
-  const A = DATA.frames.kl_steady, drawA = modeIII("animA", A, null, uzColour);
-  play("A", A.uz, drawA, k => document.getElementById("infoA").textContent =
-    `t = ${(k / A.uz.length).toFixed(2)} T · v = ${A.speed.toFixed(3)} (lattice spacings per unit time)`);
-  const B = DATA.frames.mode1_steady, drawB = modeI("animB", B);
-  play("B", B.ux.map((_, k) => k), drawB, k => document.getElementById("infoB").textContent =
-    `t = ${(k / B.ux.length).toFixed(2)} T · v = ${B.speed_over_ct.toFixed(3)} c_t · 1.4 Δ_G`);
-  const Cc = DATA.frames.mode1_branching, drawC = modeI("animC", Cc);
-  play("C", Cc.ux.map((_, k) => k), drawC, k => document.getElementById("infoC").textContent =
-    `t = ${(k * Cc.dt).toFixed(1)}`);
-  // The mode is localised at the tip: compress the colour scale (sign·|a|^0.35).
-  const D = DATA.frames.kl_unstable,
-    drawD = modeIII("animD", D, null, u => u.map(v => diverging(Math.sign(v) * Math.abs(v) ** 0.35)));
-  drawD(D.mode);
-  document.getElementById("infoD").textContent = `multiplier m = ${D.multiplier[0].toFixed(3)} ${D.multiplier[1] < 0 ? "−" : "+"} ${Math.abs(D.multiplier[1]).toFixed(3)}i`;
+  tabs();
+  // Optional selection from the URL: #panel,branch,point,view (e.g. #0,0,45,sim).
+  const h = location.hash.slice(1).split(",");
+  if (h.length >= 3 && DATA.panels[+h[0]]) {
+    current = +h[0];
+    document.querySelectorAll("#tabs button").forEach((x, j) => x.classList.toggle("on", j === current));
+    if (h[3] === "sim") document.querySelector('[data-v="sim"]').click();
+  }
+  plot();
+  const panel = DATA.panels[current], br = panel.branches[h.length >= 3 ? +h[1] : 0] || panel.branches[0];
+  const withFrames = br.points.filter(q => q.file);
+  const p = h.length >= 3 ? withFrames[Math.min(+h[2], withFrames.length - 1)] : withFrames[0];
+  if (p) select(br, p);
 }
 </script>
 </body>
