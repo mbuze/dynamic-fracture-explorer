@@ -217,6 +217,17 @@ async function select(br, p) {
   const list = br.points.filter(q => q.file), k = list.indexOf(p);
   for (const q of [list[k - 1], list[k + 1]]) if (q) fetchPoint(q.file);
   frameIndex = 0;
+  // An unstable point opens on the push simulation (where the instability
+  // shows) and a stable one on the steady crack, unless the viewer picked a
+  // view themselves.
+  if (!viewChosen) view = p.s === "unstable" && point.sim_minus ? "sim" : "steady";
+  // ... and colours atoms by their deviation from the steady crack (what departs).
+  if (!colourChosen) {
+    colourByDeviation = p.s === "unstable" && !!point.sim_minus;
+    const cb = document.getElementById("colourButton");
+    cb.textContent = colourByDeviation ? "colour: deviation from steady" : "colour: displacement";
+    cb.classList.toggle("on", colourByDeviation);
+  }
   document.getElementById("modeButton").style.display = point.mode ? "" : "none";
   document.getElementById("simmButton").style.display = point.sim_minus ? "" : "none";
   document.getElementById("simButton").textContent = point.sim_minus ? "zero-T simulation: push +" : "zero-T simulation from it";
@@ -224,7 +235,7 @@ async function select(br, p) {
   if (view === "mode" && !point.mode) view = "steady";
   document.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("on", x.dataset.v === view));
   prepareView();
-  lowerPlot = point.multiplier ? "dev" : lowerPlot;
+  lowerPlot = point.multiplier ? "dev" : "speed";
   document.querySelectorAll("[data-plot]").forEach(b => b.classList.toggle("on", b.dataset.plot === lowerPlot));
   document.getElementById("devPlotButton").style.display = point.sim_deviation ? "" : "none";
   lowerPanel();
@@ -290,7 +301,7 @@ function drawLattice(f, offset, isMode, steadyFrame, steadyOffset) {
   const { ctx, w, h, sc, cols, lat, geo, X, Y } = canvasState, L = geo.length, rows = geo.rows;
   ctx.clearRect(0, 0, w, h);
   const dev = colourByDeviation && steadyFrame !== undefined;
-  if (geo.kind === "Si") { drawSilicon(f, offset, steadyFrame, steadyOffset, dev); return; }
+  if (geo.kind === "Si") { drawSilicon(f, offset, steadyFrame, steadyOffset, dev && !isMode); return; }
   if (geo.kind === "III") {
     const u = labField(f.uz, offset, cols, rows, L);
     ctx.lineWidth = 1; ctx.strokeStyle = "#dddddd";
@@ -433,7 +444,9 @@ function devPlot() {
   Plotly.react("speed", traces, { margin: { l: 60, r: 16, t: 26, b: 34 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
     showlegend: true, legend: { orientation: "h", x: 0, y: 1.2 },
     xaxis: { title: "periods", gridcolor: "#eee", zeroline: false },
-    yaxis: { title: "deviation", type: "log", exponentformat: "power", gridcolor: "#eee", zeroline: false, range: [Math.log10(point.sim_push || 1e-3) - 1.5, 0.7] } },
+    yaxis: { title: "deviation", type: "log", exponentformat: "power", gridcolor: "#eee", zeroline: false,
+      range: [Math.log10(point.sim_push || 1e-3) - 1.5,
+        Math.max(0.7, Math.log10(Math.max(...point.sim_deviation, ...(point.sim_minus_deviation || [0]))) + 0.3)] } },
     { displayModeBar: false, responsive: true });
 }
 function speedPlot() {
@@ -488,8 +501,9 @@ function render() {
     ((p.k !== undefined && p.k !== null && p.k > 0) ? ` · <b>${p.k}${p.k >= 5 ? "+" : ""}</b> unstable multiplier${p.k > 1 ? "s" : ""}` : "") + ` · ${t}` +
     (panel.model === "mode1" && view !== "mode" ? " · displacements ×3" : "");
 }
+let viewChosen = false;
 document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
-  view = b.dataset.v; frameIndex = 0;
+  view = b.dataset.v; frameIndex = 0; viewChosen = true;
   document.querySelectorAll("[data-v]").forEach(x => x.classList.toggle("on", x === b));
   if (point) { if (view === "mode" && !point.mode) view = "steady"; if (view === "simm" && !point.sim_minus) view = "sim"; prepareView(); }
   render();
@@ -499,8 +513,9 @@ document.querySelectorAll("[data-plot]").forEach(b => b.onclick = () => {
   lowerPlot = b.dataset.plot; document.querySelectorAll("[data-plot]").forEach(x => x.classList.toggle("on", x === b));
   if (point) lowerPanel();
 });
+let colourChosen = false;
 document.getElementById("colourButton").onclick = ev => {
-  colourByDeviation = !colourByDeviation;
+  colourByDeviation = !colourByDeviation; colourChosen = true;
   ev.target.textContent = colourByDeviation ? "colour: deviation from steady" : "colour: displacement";
   ev.target.classList.toggle("on", colourByDeviation); render();
 };
