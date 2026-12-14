@@ -134,8 +134,17 @@ function plot() {
       run.x.push(p.x); run.y.push(p.v); run.ids.push(p.id);
     });
     const withFrames = br.points.filter(p => p.file);
-    traces.push({ x: withFrames.map(p => p.x), y: withFrames.map(p => p.v), mode: "markers",
-      marker: { size: 6, color: colour, opacity: 0.35 }, showlegend: false, hoverinfo: "skip" });
+    // Faint dots where points can be clicked, thinned to about 1% of the
+    // plot's extent apart: dense points merged into a solid band and hid the
+    // dashes of unstable stretches.
+    const all = panel.branches.flatMap(b => b.points);
+    const sx = Math.max(...all.map(p => p.x)) - Math.min(...all.map(p => p.x)) || 1;
+    const sy = Math.max(...all.map(p => p.v)) - Math.min(...all.map(p => p.v)) || 1;
+    const dots = [];
+    withFrames.forEach(p => { const q = dots[dots.length - 1];
+      if (!q || Math.hypot((p.x - q.x) / sx, (p.v - q.v) / sy) > 0.012) dots.push(p); });
+    traces.push({ x: dots.map(p => p.x), y: dots.map(p => p.v), mode: "markers",
+      marker: { size: 5, color: colour, opacity: 0.35 }, showlegend: false, hoverinfo: "skip" });
     traces.push({ x: withFrames.map(p => p.x), y: withFrames.map(p => p.v), customdata: withFrames.map(p => p.id),
       mode: "markers", marker: { size: 22, color: "rgba(0,0,0,0)" }, showlegend: false, meta: bi,
       hovertemplate: "%{x:.4f}, %{y:.4f}<extra>tap</extra>" });
