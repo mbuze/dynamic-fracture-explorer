@@ -152,7 +152,8 @@ function plot() {
     traces.push({ x: dots.map(p => p.x), y: dots.map(p => p.v), mode: "markers",
       marker: { size: 5, color: colour, opacity: 0.35 }, showlegend: false, hoverinfo: "skip" });
     traces.push({ x: withFrames.map(p => p.x), y: withFrames.map(p => p.v), customdata: withFrames.map(p => p.id),
-      text: withFrames.map(p => p.k ? `${p.k}${p.k >= 5 ? "+" : ""} unstable multiplier${p.k > 1 ? "s" : ""}` : p.s),
+      text: withFrames.map(p => (p.k ? `${p.k}${p.k >= 5 ? "+" : ""} unstable multiplier${p.k > 1 ? "s" : ""}` : p.s)
+        + (p.g ? ` · MD push ×${p.g.toFixed(3)}/period` : "")),
       mode: "markers", marker: { size: 22, color: "rgba(0,0,0,0)" }, showlegend: false, meta: bi,
       hovertemplate: "%{x:.4f}, %{y:.4f}<br>%{text}<extra>tap</extra>" });
     if (br.folds.length) traces.push({ x: br.folds.map(f => f.x), y: br.folds.map(f => f.v), mode: "markers",
@@ -167,7 +168,8 @@ function plot() {
     marker: { size: 14, color: "rgba(0,0,0,0)", line: { color: "#111", width: 2 } }, showlegend: false, hoverinfo: "skip" });
   const layout = {
     margin: { l: 60, r: 16, t: 8, b: 48 }, hovermode: "closest", dragmode: "zoom", paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
-    xaxis: { title: panel.xlabel, gridcolor: "#eee", zeroline: false }, yaxis: { title: panel.ylabel, gridcolor: "#eee", zeroline: false },
+    xaxis: { title: panel.xlabel, gridcolor: "#eee", zeroline: false, range: panel.xrange },
+    yaxis: { title: panel.ylabel, gridcolor: "#eee", zeroline: false, range: panel.yrange },
     legend: { orientation: "h", y: -0.16 }, shapes: (panel.hlines || []).map(h => ({ type: "line", xref: "paper", x0: 0, x1: 1,
       y0: h, y1: h, line: { color: "#bbb", width: 1, dash: "dot" } })),
   };
@@ -481,7 +483,8 @@ function render() {
   const mu = point.multiplier ? ` · μ = ${point.multiplier[0].toFixed(3)} ${point.multiplier[1] < 0 ? "−" : "+"} ${Math.abs(point.multiplier[1]).toFixed(3)}i (|μ| = ${Math.hypot(...point.multiplier).toFixed(3)})` : "";
   document.getElementById("info").innerHTML =
     `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(4)}</b> · ${panel.yshort} = <b>${panel.model === "si" ? p.v.toFixed(0) : p.v.toFixed(4)}</b> · <b>${p.s}</b>` +
-    (point.multiplier ? mu : (p.m !== undefined && p.m !== null) ? ` · max |μ| = ${p.m.toFixed(3)}` : "") +
+    (point.multiplier ? mu : (p.m !== undefined && p.m !== null && (p.g === undefined || p.g === null)) ? ` · max |μ| = ${p.m.toFixed(3)}` : "") +
+    ((p.g !== undefined && p.g !== null) ? ` · MD: push ×${p.g.toFixed(3)} per period${Math.abs(p.g - 1) <= 0.01 ? " (marginal)" : ""}` : "") +
     ((p.k !== undefined && p.k !== null && p.k > 0) ? ` · <b>${p.k}${p.k >= 5 ? "+" : ""}</b> unstable multiplier${p.k > 1 ? "s" : ""}` : "") + ` · ${t}` +
     (panel.model === "mode1" && view !== "mode" ? " · displacements ×3" : "");
 }
