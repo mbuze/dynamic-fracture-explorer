@@ -41,7 +41,7 @@
 </style>
 </head>
 <body>
-<form id="gate" autocomplete="off"><input id="pw" type="password" autofocus aria-label="password"></form>
+<form id="gate" autocomplete="off" style="flex-direction:column;gap:10px"><input id="pw" type="password" autofocus aria-label="password"><span id="gatemsg" style="color:#8a8a8a;font-size:13px;min-height:1.2em"></span></form>
 <div id="app">
   <div id="left">
     <div class="bar" id="tabs"></div>
@@ -99,7 +99,13 @@ document.getElementById("gate").addEventListener("submit", async ev => {
   try {
     KEY = await deriveKey(document.getElementById("pw").value);
     DATA = JSON.parse(new TextDecoder().decode(await decrypt("d/data.bin")));
-  } catch (e) { unlocking = false; gate.classList.remove("bad"); void gate.offsetWidth; gate.classList.add("bad"); return; }
+  } catch (e) {
+    unlocking = false; gate.classList.remove("bad"); void gate.offsetWidth; gate.classList.add("bad");
+    // A browser may keep the previous page for up to 10 minutes after an update;
+    // its key cannot read the new data.
+    document.getElementById("gatemsg").textContent = "wrong password, or the site was just updated: reload the page";
+    return;
+  }
   gate.remove(); document.getElementById("app").classList.add("on"); start();
 });
 
@@ -146,8 +152,9 @@ function plot() {
     traces.push({ x: dots.map(p => p.x), y: dots.map(p => p.v), mode: "markers",
       marker: { size: 5, color: colour, opacity: 0.35 }, showlegend: false, hoverinfo: "skip" });
     traces.push({ x: withFrames.map(p => p.x), y: withFrames.map(p => p.v), customdata: withFrames.map(p => p.id),
+      text: withFrames.map(p => p.k ? `${p.k}${p.k >= 5 ? "+" : ""} unstable multiplier${p.k > 1 ? "s" : ""}` : p.s),
       mode: "markers", marker: { size: 22, color: "rgba(0,0,0,0)" }, showlegend: false, meta: bi,
-      hovertemplate: "%{x:.4f}, %{y:.4f}<extra>tap</extra>" });
+      hovertemplate: "%{x:.4f}, %{y:.4f}<br>%{text}<extra>tap</extra>" });
     if (br.folds.length) traces.push({ x: br.folds.map(f => f.x), y: br.folds.map(f => f.v), mode: "markers",
       marker: { size: 10, color: colour, line: { color: "#fff", width: 2 } }, showlegend: false, hoverinfo: "skip" });
   });
@@ -474,7 +481,8 @@ function render() {
   const mu = point.multiplier ? ` · μ = ${point.multiplier[0].toFixed(3)} ${point.multiplier[1] < 0 ? "−" : "+"} ${Math.abs(point.multiplier[1]).toFixed(3)}i (|μ| = ${Math.hypot(...point.multiplier).toFixed(3)})` : "";
   document.getElementById("info").innerHTML =
     `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(4)}</b> · ${panel.yshort} = <b>${panel.model === "si" ? p.v.toFixed(0) : p.v.toFixed(4)}</b> · <b>${p.s}</b>` +
-    (point.multiplier ? mu : p.m !== undefined ? ` · max |μ| = ${p.m.toFixed(3)}` : "") + ` · ${t}` +
+    (point.multiplier ? mu : (p.m !== undefined && p.m !== null) ? ` · max |μ| = ${p.m.toFixed(3)}` : "") +
+    ((p.k !== undefined && p.k !== null && p.k > 0) ? ` · <b>${p.k}${p.k >= 5 ? "+" : ""}</b> unstable multiplier${p.k > 1 ? "s" : ""}` : "") + ` · ${t}` +
     (panel.model === "mode1" && view !== "mode" ? " · displacements ×3" : "");
 }
 document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
