@@ -119,13 +119,14 @@ function tabs() {
 function plot() {
   const panel = DATA.panels[current], traces = [];
   panel.branches.forEach((br, bi) => {
-    const colour = COLOURS[bi % COLOURS.length];
-    let run = null, first = true;
+    const colour = br.colour || COLOURS[bi % COLOURS.length];
+    const group = br.group || br.name;
+    let first = !panel.branches.slice(0, bi).some(b => (b.group || b.name) === group), run = null;
     br.points.forEach(p => {
       if (!run || run.s !== p.s) {
         if (run) { run.x.push(p.x); run.y.push(p.v); run.ids.push(p.id); }
         run = { s: p.s, x: [], y: [], ids: [] };
-        traces.push({ x: run.x, y: run.y, customdata: run.ids, mode: "lines", name: br.name, legendgroup: br.name,
+        traces.push({ x: run.x, y: run.y, customdata: run.ids, mode: "lines", name: br.group || br.name, legendgroup: group,
           showlegend: first, line: { color: colour, width: 2, dash: DASH[p.s] },
           hovertemplate: `${br.name} · ${p.s}<br>%{x:.4f}, %{y:.4f}<extra>tap</extra>`, meta: bi });
         first = false; run.trace = traces[traces.length - 1];
@@ -238,10 +239,12 @@ function latticeGeometry(rows, cols) {
 
 function setupCanvas(cols) {
   const geo = DATA.geometry[point.meta.model];
-  const lat = latticeGeometry(geo.rows, cols);
+  const si = geo.kind === "Si";
+  const lat = si ? null : latticeGeometry(geo.rows, cols);
   const frame = document.getElementById("frame"); frame.innerHTML = "";
   const canvas = document.createElement("canvas"); frame.appendChild(canvas);
-  const x0 = -1, x1 = cols + 0.5, y0 = -0.8, y1 = (geo.rows + 1) * Math.sqrt(3) / 2 + 0.8;
+  const [x0, x1, y0, y1] = si ? [-1, cols * geo.lx + 1, -4, geo.height + 4]
+    : [-1, cols + 0.5, -0.8, (geo.rows + 1) * Math.sqrt(3) / 2 + 0.8];
   const ratio = window.devicePixelRatio || 1, w = frame.clientWidth - 20, h = Math.max(70, Math.round(w * (y1 - y0) / (x1 - x0)));
   canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.height = h + "px";
   const ctx = canvas.getContext("2d"); ctx.scale(ratio, ratio);
@@ -269,6 +272,7 @@ function drawLattice(f, offset, isMode, steadyFrame, steadyOffset) {
   const { ctx, w, h, sc, cols, lat, geo, X, Y } = canvasState, L = geo.length, rows = geo.rows;
   ctx.clearRect(0, 0, w, h);
   const dev = colourByDeviation && steadyFrame !== undefined;
+  if (geo.kind === "Si") { drawSilicon(f, offset, steadyFrame, steadyOffset, dev); return; }
   if (geo.kind === "III") {
     const u = labField(f.uz, offset, cols, rows, L);
     ctx.lineWidth = 1; ctx.strokeStyle = "#dddddd";
@@ -303,10 +307,48 @@ function drawLattice(f, offset, isMode, steadyFrame, steadyOffset) {
   }
 }
 
+// Silicon: atoms of the 72-atom template per column (x along the crack, y
+// opening; z projected), lab columns beyond the window repeat its end
+// columns; bonds drawn between neighbours, coloured by their projected
+// stretch, omitted when stretched by more than 1 Å (broken). Displacements
+// are true size.
+function drawSilicon(f, offset, steadyFrame, steadyOffset, dev) {
+  const { ctx, w, h, sc, cols, geo, X, Y } = canvasState, L = geo.length, nt = geo.nt;
+  ctx.clearRect(0, 0, w, h);
+  const pos = (frame, off, c, k) => {
+    const wc = Math.min(L - 1, Math.max(0, c - off)), i = wc * nt + k;
+    return [geo.xy[k][0] + c * geo.lx + frame.ux[i], geo.xy[k][1] + frame.uy[i]];
+  };
+  const grip = new Set(geo.grips);
+  ctx.lineWidth = Math.max(1, sc * 0.25);
+  for (let c = 0; c < cols; c++) for (const [a, b, dc, r0] of geo.bonds) {
+    if (c + dc >= cols) continue;
+    const p = pos(f, offset, c, a), q = pos(f, offset, c + dc, b);
+    const st = Math.hypot(q[0] - p[0], q[1] - p[1]) - r0;
+    if (st > 1.0) continue;
+    if (dev) {
+      const p0 = pos(steadyFrame, steadyOffset, c, a), q0 = pos(steadyFrame, steadyOffset, c + dc, b);
+      ctx.strokeStyle = deviationColour(0.5 * (Math.hypot(p[0] - p0[0], p[1] - p0[1]) + Math.hypot(q[0] - q0[0], q[1] - q0[1])));
+    } else ctx.strokeStyle = grip.has(a) && grip.has(b) ? "#d8d8d8" : sequential(Math.max(0, st) / 0.5);
+    ctx.beginPath(); ctx.moveTo(X(p[0]), Y(p[1])); ctx.lineTo(X(q[0]), Y(q[1])); ctx.stroke();
+  }
+  const r = Math.max(1, sc * 0.35);
+  for (let c = 0; c < cols; c++) for (let k = 0; k < nt; k++) {
+    const p = pos(f, offset, c, k);
+    ctx.fillStyle = grip.has(k) ? "#c4c4c4" : "#4d4d4d";
+    ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), r, 0, 7); ctx.fill();
+  }
+}
+
 // Crack-tip column in a window frame (first column whose crack-plane opening
 // is below the breaking threshold).
 function tipColumn(f) {
   const geo = DATA.geometry[point.meta.model], L = geo.length, N = geo.rows / 2;
+  if (geo.kind === "Si") {  // opening across the crack plane below half the grip displacement
+    const mean = (c, ks) => ks.reduce((t, k) => t + f.uy[c * geo.nt + k], 0) / ks.length;
+    for (let c = 0; c < L; c++) if (mean(c, geo.above) - mean(c, geo.below) < 0.5 * point.load) return c;
+    return L - 1;
+  }
   const u = geo.kind === "III" ? f.uz : f.uy, thr = geo.kind === "III" ? 1.0 : 0.2;
   for (let i = 0; i < L; i++) if (u[N * L + i] - u[(N - 1) * L + i] < thr) return i;
   return L - 1;
@@ -422,7 +464,7 @@ function render() {
   }
   const mu = point.multiplier ? ` · μ = ${point.multiplier[0].toFixed(3)} ${point.multiplier[1] < 0 ? "−" : "+"} ${Math.abs(point.multiplier[1]).toFixed(3)}i (|μ| = ${Math.hypot(...point.multiplier).toFixed(3)})` : "";
   document.getElementById("info").innerHTML =
-    `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(4)}</b> · ${panel.yshort} = <b>${p.v.toFixed(4)}</b> · <b>${p.s}</b>` +
+    `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(4)}</b> · ${panel.yshort} = <b>${panel.model === "si" ? p.v.toFixed(0) : p.v.toFixed(4)}</b> · <b>${p.s}</b>` +
     (point.multiplier ? mu : p.m !== undefined ? ` · max |μ| = ${p.m.toFixed(3)}` : "") + ` · ${t}` +
     (panel.model === "mode1" && view !== "mode" ? " · displacements ×3" : "");
 }
