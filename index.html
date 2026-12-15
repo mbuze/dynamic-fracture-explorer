@@ -497,7 +497,10 @@ function render() {
     const ts = seq.times, c = ts[frameIndex], gap = frameIndex > 0 ? c - ts[frameIndex - 1] : ts[1] - ts[0];
     t = `t = ${c.toFixed(1)} T` + (gap > 0.15 ? " (fast-forward)" : "");
   }
-  const mu = point.multiplier ? ` · μ = ${point.multiplier[0].toFixed(3)} ${point.multiplier[1] < 0 ? "−" : "+"} ${Math.abs(point.multiplier[1]).toFixed(3)}i (|μ| = ${Math.hypot(...point.multiplier).toFixed(3)})` : "";
+  // Silicon multipliers come from power iteration, which gives |μ| only.
+  const mu = !point.multiplier ? "" : DATA.geometry[point.meta.model].kind === "Si"
+    ? ` · |μ| = ${Math.hypot(...point.multiplier).toFixed(3)}`
+    : ` · μ = ${point.multiplier[0].toFixed(3)} ${point.multiplier[1] < 0 ? "−" : "+"} ${Math.abs(point.multiplier[1]).toFixed(3)}i (|μ| = ${Math.hypot(...point.multiplier).toFixed(3)})`;
   document.getElementById("info").innerHTML =
     `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(4)}</b> · ${panel.yshort} = <b>${panel.model === "si" ? p.v.toFixed(0) : p.v.toFixed(4)}</b> · <b>${p.s}</b>` +
     (point.multiplier ? mu : (p.m !== undefined && p.m !== null && (p.g === undefined || p.g === null)) ? ` · max |μ| = ${p.m.toFixed(3)}` : "") +
