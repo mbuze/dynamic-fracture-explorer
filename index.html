@@ -409,7 +409,11 @@ function sequence() {
     const c = times[i]; let moved = 0;
     for (const [ts, k] of shifts) if (ts <= c + 1e-9) moved += k;
     const steadyFrame = point.steady[Math.round(nS * (c % 1)) % nS];
-    return [f, Math.min(last, start + moved), steadyFrame, start + Math.floor(c + 1e-9)];
+    // Once the crack reaches the right edge the view follows it (offset held at
+    // `last`); the steady reference is shifted by the same amount, else the
+    // deviation colouring compares with the steady crack columns away.
+    const shown = Math.min(last, start + moved), follow = start + moved - shown;
+    return [f, shown, steadyFrame, start + Math.floor(c + 1e-9) - follow];
   });
   return { cols: L, items, times };
 }
