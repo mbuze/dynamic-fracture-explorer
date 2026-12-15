@@ -495,7 +495,7 @@ function render() {
   else if (view === "mode") t = `t = ${(frameIndex / n).toFixed(2)} T`;
   else {
     const ts = seq.times, c = ts[frameIndex], gap = frameIndex > 0 ? c - ts[frameIndex - 1] : ts[1] - ts[0];
-    t = `t = ${c.toFixed(1)} T` + (gap > 0.15 ? " (fast-forward)" : "");
+    t = `t = ${c.toFixed(1)} T` + (gap > FF_GAP ? " (fast-forward)" : "");
   }
   // Silicon multipliers come from power iteration, which gives |μ| only.
   const mu = !point.multiplier ? "" : DATA.geometry[point.meta.model].kind === "Si"
@@ -538,7 +538,17 @@ document.addEventListener("keydown", ev => {
   if (ev.target.tagName === "INPUT") return;
   if (ev.key === "ArrowLeft") stepPoint(-1); else if (ev.key === "ArrowRight") stepPoint(1);
 });
-setInterval(() => { if (playing && point) { frameIndex++; render(); } }, 110);
+// Playback at one pace in every view: 110 ms per 0.2 T (the steady view's
+// sub-frame). Simulation frames are held in proportion to the time they span
+// (stored every 0.1 T for stable points, 0.25 T through an instability);
+// larger gaps are fast-forward, one frame per tick, and labelled so.
+const TICK = 110, TICK_T = 0.2, FF_GAP = 0.3;
+function frameDelay() {
+  if (view === "steady" || view === "mode" || !seq || !seq.times) return TICK;
+  const ts = seq.times, i = frameIndex % ts.length, gap = i + 1 < ts.length ? ts[i + 1] - ts[i] : TICK_T;
+  return gap <= FF_GAP ? TICK * gap / TICK_T : TICK;
+}
+(function tick() { if (playing && point) { frameIndex++; render(); } setTimeout(tick, frameDelay()); })();
 
 async function start() {
   tabs();
