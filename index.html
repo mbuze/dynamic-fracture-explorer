@@ -110,7 +110,10 @@ document.getElementById("gate").addEventListener("submit", async ev => {
 });
 
 const COLOURS = ["#257de0", "#f47230", "#00b894"];
-const DASH = { stable: "solid", unstable: "dash", unknown: "dot" };
+const DASH = { stable: "solid", unstable: "dash", unknown: "dot",
+  // disc tab: line style by disc radius; "none": a point with no line to it
+  "R = 64": "solid", "R = 32": "dash", "R = 128": "dot", "left its line": "none" };
+const LEGEND = document.getElementById("legend").textContent;
 let current = 0, selected = null, view = "steady", frameIndex = 0, playing = true, point = null, draw = null;
 
 function tabs() {
@@ -124,16 +127,17 @@ function tabs() {
 
 function plot() {
   const panel = DATA.panels[current], traces = [];
+  document.getElementById("legend").textContent = panel.legend || LEGEND;
   panel.branches.forEach((br, bi) => {
     const colour = br.colour || COLOURS[bi % COLOURS.length];
     const group = br.group || br.name;
     let first = !panel.branches.slice(0, bi).some(b => (b.group || b.name) === group), run = null;
     br.points.forEach(p => {
       if (!run || run.s !== p.s) {
-        if (run) { run.x.push(p.x); run.y.push(p.v); run.ids.push(p.id); }
+        if (run && DASH[p.s] !== "none") { run.x.push(p.x); run.y.push(p.v); run.ids.push(p.id); }
         run = { s: p.s, x: [], y: [], ids: [] };
         traces.push({ x: run.x, y: run.y, customdata: run.ids, mode: "lines", name: br.group || br.name, legendgroup: group,
-          showlegend: first, line: { color: colour, width: 2, dash: DASH[p.s] },
+          showlegend: first, line: { color: colour, width: DASH[p.s] === "none" ? 0 : 2, dash: DASH[p.s] === "none" ? "solid" : DASH[p.s] },
           hovertemplate: `${br.name} · ${p.s}<br>%{x:.4f}, %{y:.4f}<extra>tap</extra>`, meta: bi });
         first = false; run.trace = traces[traces.length - 1];
       }
@@ -212,7 +216,14 @@ async function select(br, p) {
   document.getElementById("info").textContent = "loading…";
   const loaded = await fetchPoint(p.file);
   if (token !== selectToken) return;  // superseded while loading
+  if (loaded.kind === "disc" && !loaded.disc) {
+    const disc = await decodeDisc(loaded);
+    if (token !== selectToken) return;
+    loaded.disc = disc;
+  }
   point = Object.assign({}, loaded, { meta: { br, p, model: DATA.panels[current].model } });
+  // a disc run has one view (the run itself)
+  document.querySelectorAll("[data-v], #colourButton").forEach(x => { x.style.display = point.disc ? "none" : ""; });
   // prefetch the neighbours along the branch (for ‹ ›)
   const list = br.points.filter(q => q.file), k = list.indexOf(p);
   for (const q of [list[k - 1], list[k + 1]]) if (q) fetchPoint(q.file);
@@ -266,8 +277,86 @@ function latticeGeometry(rows, cols) {
   return { xy, bonds };
 }
 
+// ---------- disc runs (tab "Lennard-Jones disc") ----------
+// A point file holds the reference positions, the nearest-neighbour bonds,
+// the clamped ring and the frames: displacements in units of point.q, the
+// first frame and then differences from the previous frame, after the window
+// shifts between the two (an atom takes the state of the site one period ahead).
+async function decodeDisc(p) {
+  const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const xy = new Float32Array(bytes(p.xy).buffer), bonds = new Uint16Array(bytes(p.bonds).buffer);
+  const ring = bytes(p.ring), next = new Int16Array(bytes(p.next).buffer);
+  const raw = await new Response(new Blob([bytes(p.frames)]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  const d = new Int16Array(raw), n2 = xy.length, frames = [];
+  for (let k = 0; k < p.times.length; k++) {
+    const f = new Int16Array(n2);
+    if (k > 0) {
+      let prev = frames[k - 1];
+      for (let s = p.shifts[k - 1]; s < p.shifts[k]; s++) {
+        const q = prev.slice();
+        for (let i = 0; i < next.length; i++) if (next[i] >= 0) { q[2 * i] = prev[2 * next[i]]; q[2 * i + 1] = prev[2 * next[i] + 1]; }
+        prev = q;
+      }
+      f.set(prev);
+    }
+    for (let i = 0; i < n2; i++) f[i] += d[k * n2 + i];
+    frames.push(f);
+  }
+  return { xy, bonds, ring, frames };
+}
+// Lab frame: the disc of computed atoms moves right by one spacing at each
+// window shift. Bonds coloured by stretch, omitted when broken; bonds between
+// two clamped atoms (the ring that carries the far field) in grey.
+function drawDisc(k) {
+  const { ctx, w, h, sc, X, Y } = canvasState, d = point.disc, f = d.frames[k], q = point.q;
+  const off = point.shifts[k] - point.shifts[0], NB = 12;
+  const paths = Array.from({ length: NB + 2 }, () => new Path2D());
+  ctx.clearRect(0, 0, w, h);
+  for (let b = 0; b < d.bonds.length; b += 2) {
+    const i = d.bonds[b], j = d.bonds[b + 1];
+    const xi = d.xy[2 * i] + q * f[2 * i], yi = d.xy[2 * i + 1] + q * f[2 * i + 1];
+    const xj = d.xy[2 * j] + q * f[2 * j], yj = d.xy[2 * j + 1] + q * f[2 * j + 1];
+    const len = Math.hypot(xj - xi, yj - yi);
+    if (len > point.broken) continue;
+    const bin = d.ring[i] && d.ring[j] ? NB + 1 : Math.round(NB * Math.min(1, Math.max(0, (len - 1) / point.stretch)));
+    paths[bin].moveTo(X(xi + off), Y(yi)); paths[bin].lineTo(X(xj + off), Y(yj));
+  }
+  ctx.lineWidth = Math.max(0.6, sc * 0.12);
+  paths.forEach((path, bin) => { ctx.strokeStyle = bin > NB ? "#9a9a9a" : sequential(bin / NB); ctx.stroke(path); });
+}
+function discSpeedPlot() {
+  const t0 = point.times[0], t1 = point.times[point.times.length - 1], v0 = point.meta.p.v;
+  const tEnd = point.tip_speed[point.tip_speed.length - 1][0];
+  const traces = [{ x: point.tip_speed.map(r => r[0]), y: point.tip_speed.map(r => r[1]), mode: "lines", line: { color: "#257de0", width: 1.5 },
+    name: "tip", hovertemplate: "t = %{x:.0f}: %{y:.4f}<extra></extra>" }];
+  if (point.field === "moving") traces.push({ x: [0, ...point.updates.map(r => r[0]), tEnd], y: [0, ...point.updates.map(r => r[1]), point.v_bc],
+    mode: "lines", line: { color: "#f47230", width: 1.5, shape: "hv" }, name: "speed in the ring data", hovertemplate: "t = %{x:.0f}: %{y:.2f}<extra></extra>" });
+  if (v0 > 0) traces.push({ x: [0, tEnd], y: [v0, v0], mode: "lines", line: { color: "#999", dash: "dot", width: 1 }, name: "mean, last half", hoverinfo: "skip" });
+  Plotly.react("speed", traces, { margin: { l: 60, r: 16, t: 26, b: 34 }, showlegend: true, legend: { orientation: "h", x: 0, y: 1.2 },
+    paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    shapes: [{ type: "rect", xref: "x", yref: "paper", x0: t0, x1: t1, y0: 0, y1: 1, fillcolor: "#000", opacity: 0.07, line: { width: 0 } }],
+    xaxis: { title: "time (shaded: shown above)", gridcolor: "#eee", zeroline: false, range: [0, tEnd] },
+    yaxis: { title: DATA.panels[current].yshort, gridcolor: "#eee", zeroline: false, rangemode: "tozero" } }, { displayModeBar: false, responsive: true });
+}
+
 function setupCanvas(cols) {
   const geo = DATA.geometry[point.meta.model];
+  if (geo.kind === "disc") {
+    const R = point.R, span = point.shifts[point.shifts.length - 1] - point.shifts[0];
+    const [x0, x1, y0, y1] = [-R - 3, R + span + 3, -R - 3, R + 3];
+    const frame = document.getElementById("frame"); frame.innerHTML = "";
+    // side by side with the diagram: fit the height of the panel as well
+    const hmax = matchMedia("(max-width: 900px)").matches ? Infinity : frame.clientHeight - 12;
+    const canvas = document.createElement("canvas"); frame.appendChild(canvas);
+    let w = frame.clientWidth - 20, h = Math.round(w * (y1 - y0) / (x1 - x0));
+    if (h > hmax) { h = hmax; w = Math.round(h * (x1 - x0) / (y1 - y0)); canvas.style.width = w + "px"; }
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.height = h + "px";
+    const ctx = canvas.getContext("2d"); ctx.scale(ratio, ratio);
+    const sc = w / (x1 - x0);
+    canvasState = { ctx, w, h, sc, X: x => (x - x0) * sc, Y: y => h - (y - y0) * sc };
+    return;
+  }
   const si = geo.kind === "Si";
   const lat = si ? null : latticeGeometry(geo.rows, cols);
   const frame = document.getElementById("frame"); frame.innerHTML = "";
@@ -387,6 +476,7 @@ function tipColumn(f) {
 // runs right; a simulated crack that reaches the right edge is followed.
 const MARGIN = 4;
 function sequence() {
+  if (point.disc) return { cols: 0, items: point.disc.frames.map((f, i) => [f, i]) };
   const L = DATA.geometry[point.meta.model].length;
   if (view === "mode") return { cols: L, items: point.mode.map(f => [f, 0]) };
   const first = view === "steady" ? point.steady[0] : (view === "simm" ? point.sim_minus : point.sim)[0];
@@ -435,7 +525,7 @@ function sequential(t) {
 }
 
 let lowerPlot = "speed";
-function lowerPanel() { if (lowerPlot === "dev" && point.sim_deviation) devPlot(); else speedPlot(); }
+function lowerPanel() { if (point.disc) discSpeedPlot(); else if (lowerPlot === "dev" && point.sim_deviation) devPlot(); else speedPlot(); }
 function devPlot() {
   const mu = point.multiplier ? Math.hypot(...point.multiplier) : null;
   const k = point.sim_deviation.map((_, i) => i);
@@ -488,8 +578,17 @@ function render() {
   const n = seq.items.length;
   frameIndex = (frameIndex + n) % n;
   const [f, offset, steadyFrame, steadyOffset] = seq.items[frameIndex];
-  drawLattice(f, offset, view === "mode", steadyFrame, steadyOffset);
   const { p, br } = point.meta, panel = DATA.panels[current];
+  if (point.disc) {
+    drawDisc(frameIndex);
+    document.getElementById("info").innerHTML =
+      `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(2)}</b> · ${panel.yshort} = <b>${p.v.toFixed(4)}</b> · <b>${p.s === "left its line" ? "R = " + point.R + " · left its line" : p.s}</b>` +
+      (point.field === "moving" ? ` · ring data for a crack at ${point.v_bc.toFixed(2)} c_R` : "") +
+      (point.off ? ` · <b>${point.off}</b> broken bonds off the crack line` : "") +
+      ` · t = ${point.times[frameIndex].toFixed(1)} · lab frame, grey: clamped ring`;
+    return;
+  }
+  drawLattice(f, offset, view === "mode", steadyFrame, steadyOffset);
   let t;
   if (view === "steady") t = `t = ${(frameIndex * SUB / point.steady.length).toFixed(1)} T (steady state repeated)`;
   else if (view === "mode") t = `t = ${(frameIndex / n).toFixed(2)} T`;
