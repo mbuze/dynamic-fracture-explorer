@@ -112,7 +112,8 @@ document.getElementById("gate").addEventListener("submit", async ev => {
 const COLOURS = ["#257de0", "#f47230", "#00b894"];
 const DASH = { stable: "solid", unstable: "dash", unknown: "dot",
   // disc tab: line style by disc radius; "none": a point with no line to it
-  "R = 64": "solid", "R = 32": "dash", "R = 128": "dot", "left its line": "none" };
+  "R = 64": "solid", "R = 32": "dash", "R = 128": "dot", "left its line": "none",
+  "speed rises with load": "solid", "speed falls with load": "dash" };
 const LEGEND = document.getElementById("legend").textContent;
 let current = 0, selected = null, view = "steady", frameIndex = 0, playing = true, point = null, draw = null;
 
@@ -224,6 +225,7 @@ async function select(br, p) {
   point = Object.assign({}, loaded, { meta: { br, p, model: DATA.panels[current].model } });
   // a disc run has one view (the run itself)
   document.querySelectorAll("[data-v], #colourButton").forEach(x => { x.style.display = point.disc ? "none" : ""; });
+  document.getElementById("speedPlotButton").textContent = point.orbit ? "tip lag over a period" : "tip speed";
   // prefetch the neighbours along the branch (for ‹ ›)
   const list = br.points.filter(q => q.file), k = list.indexOf(p);
   for (const q of [list[k - 1], list[k + 1]]) if (q) fetchPoint(q.file);
@@ -302,14 +304,19 @@ async function decodeDisc(p) {
     for (let i = 0; i < n2; i++) f[i] += d[k * n2 + i];
     frames.push(f);
   }
-  return { xy, bonds, ring, frames };
+  if (p.periods) {  // a periodic orbit: its frames repeated, one window shift per period
+    const nb = frames.length, all = [], shifts = [], times = [];
+    for (let m = 0; m < p.periods; m++) for (let i = 0; i < nb; i++) { all.push(frames[i]); shifts.push(m); times.push(m + p.times[i]); }
+    return { xy, bonds, ring, frames: all, shifts, times };
+  }
+  return { xy, bonds, ring, frames, shifts: p.shifts, times: p.times };
 }
 // Lab frame: the disc of computed atoms moves right by one spacing at each
 // window shift. Bonds coloured by stretch, omitted when broken; bonds between
 // two clamped atoms (the ring that carries the far field) in grey.
 function drawDisc(k) {
   const { ctx, w, h, sc, X, Y } = canvasState, d = point.disc, f = d.frames[k], q = point.q;
-  const off = point.shifts[k] - point.shifts[0], NB = 12;
+  const off = d.shifts[k] - d.shifts[0], NB = 12;
   const paths = Array.from({ length: NB + 2 }, () => new Path2D());
   ctx.clearRect(0, 0, w, h);
   for (let b = 0; b < d.bonds.length; b += 2) {
@@ -325,7 +332,18 @@ function drawDisc(k) {
   paths.forEach((path, bin) => { ctx.strokeStyle = bin > NB ? "#9a9a9a" : sequential(bin / NB); ctx.stroke(path); });
 }
 function discSpeedPlot() {
-  const t0 = point.times[0], t1 = point.times[point.times.length - 1], v0 = point.meta.p.v;
+  if (point.orbit) {  // the lag of the tip behind the centre of the far field over one period
+    const n = point.lag.length, x = point.lag.map((_, i) => (i + 1) / n);
+    Plotly.react("speed", [
+      { x, y: point.lag, mode: "lines", line: { color: "#257de0", width: 1.5 }, name: "centre − tip", hovertemplate: "t = %{x:.2f} T: %{y:.3f}<extra></extra>" },
+      { x: [0, 1], y: [point.lag_mean, point.lag_mean], mode: "lines", line: { color: "#999", dash: "dot", width: 1 }, name: "mean (fixed by the centre condition)", hoverinfo: "skip" },
+    ], { margin: { l: 60, r: 16, t: 26, b: 34 }, showlegend: true, legend: { orientation: "h", x: 0, y: 1.2 },
+      paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+      xaxis: { title: "t / T", gridcolor: "#eee", zeroline: false, range: [0, 1] },
+      yaxis: { title: "lag (spacings)", gridcolor: "#eee", zeroline: false } }, { displayModeBar: false, responsive: true });
+    return;
+  }
+  const t0 = point.disc.times[0], t1 = point.disc.times[point.disc.times.length - 1], v0 = point.meta.p.v;
   const tEnd = point.tip_speed[point.tip_speed.length - 1][0];
   const traces = [{ x: point.tip_speed.map(r => r[0]), y: point.tip_speed.map(r => r[1]), mode: "lines", line: { color: "#257de0", width: 1.5 },
     name: "tip", hovertemplate: "t = %{x:.0f}: %{y:.4f}<extra></extra>" }];
@@ -342,7 +360,7 @@ function discSpeedPlot() {
 function setupCanvas(cols) {
   const geo = DATA.geometry[point.meta.model];
   if (geo.kind === "disc") {
-    const R = point.R, span = point.shifts[point.shifts.length - 1] - point.shifts[0];
+    const R = point.R, sh = point.disc.shifts, span = sh[sh.length - 1] - sh[0];
     const [x0, x1, y0, y1] = [-R - 3, R + span + 3, -R - 3, R + 3];
     const frame = document.getElementById("frame"); frame.innerHTML = "";
     // side by side with the diagram: fit the height of the panel as well
@@ -582,10 +600,11 @@ function render() {
   if (point.disc) {
     drawDisc(frameIndex);
     document.getElementById("info").innerHTML =
-      `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(2)}</b> · ${panel.yshort} = <b>${p.v.toFixed(4)}</b> · <b>${p.s === "left its line" ? "R = " + point.R + " · left its line" : p.s}</b>` +
-      (point.field === "moving" ? ` · ring data for a crack at ${point.v_bc.toFixed(2)} c_R` : "") +
+      `<b>${br.name}</b> · ${panel.xshort} = <b>${p.x.toFixed(point.orbit ? 4 : 2)}</b> · ${panel.yshort} = <b>${p.v.toFixed(4)}</b> · <b>${p.s === "left its line" ? "R = " + point.R + " · left its line" : p.s}</b>` +
+      (point.orbit ? ` · G/2γ = ${point.G.toFixed(3)}` : point.field === "moving" ? ` · ring data for a crack at ${point.v_bc.toFixed(2)} c_R` : "") +
       (point.off ? ` · <b>${point.off}</b> broken bonds off the crack line` : "") +
-      ` · t = ${point.times[frameIndex].toFixed(1)} · lab frame, grey: clamped ring`;
+      (point.orbit ? ` · t = ${point.disc.times[frameIndex].toFixed(1)} T (orbit repeated)` : ` · t = ${point.disc.times[frameIndex].toFixed(1)}`) +
+      " · lab frame, grey: clamped ring";
     return;
   }
   drawLattice(f, offset, view === "mode", steadyFrame, steadyOffset);
